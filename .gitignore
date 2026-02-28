@@ -27,3 +27,11 @@ playwright-report/
 # env
 .env
 .env.*
+
+# Spec filtering (intentional project structure)
+spec-*/
+!spec-0/
+spec-0/*
+!spec-0/02*
+# spec-0/*.md
+!spec-0/00-learnings.sqlite

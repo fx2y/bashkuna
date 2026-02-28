@@ -1,47 +1,72 @@
 import { spawn } from "node:child_process";
 import type { CommandHandle, Sandbox, SandboxEvent, SandboxProvider } from "@bashkuna/core";
 
-/** Queue-based async iterator merging stdout+stderr+exit into ordered SandboxEvents. */
+/**
+ * Append-only event buffer with index-based multi-reader iteration.
+ * Merges stdout+stderr+exit; concurrent logs() consumers each track own index.
+ */
 function makeEventStream(cmd: string, args: string[]): { handle: CommandHandle } {
   const proc = spawn(cmd, args, { stdio: "pipe" });
-  const queue: SandboxEvent[] = [];
-  let done = false;
-  let notify: (() => void) | null = null;
-
-  const push = (e: SandboxEvent) => {
-    queue.push(e);
-    notify?.();
-    notify = null;
+  const buf: SandboxEvent[] = [];
+  let closed = false;
+  let exitCode = 0;
+  const waiters: Array<() => void> = [];
+  const broadcast = () => {
+    const ws = waiters.splice(0);
+    for (const w of ws) w();
   };
 
-  proc.stdout?.on("data", (chunk: Buffer) => push({ type: "stdout", chunk: chunk.toString() }));
-  proc.stderr?.on("data", (chunk: Buffer) => push({ type: "stderr", chunk: chunk.toString() }));
-  proc.on("close", (code) => {
-    push({ type: "exit", exitCode: code ?? 0 });
-    done = true;
-    notify?.();
-    notify = null;
+  proc.stdout?.on("data", (chunk: Buffer) => {
+    buf.push({ type: "stdout", chunk: chunk.toString() });
+    broadcast();
   });
+  proc.stderr?.on("data", (chunk: Buffer) => {
+    buf.push({ type: "stderr", chunk: chunk.toString() });
+    broadcast();
+  });
+  proc.on("close", (code) => {
+    exitCode = code ?? 0;
+    buf.push({ type: "exit", exitCode });
+    closed = true;
+    broadcast();
+  });
+
+  const waitClose = (): Promise<{ exitCode: number }> =>
+    closed
+      ? Promise.resolve({ exitCode })
+      : new Promise((r) => proc.once("close", (c) => r({ exitCode: c ?? 0 })));
 
   const handle: CommandHandle = {
     async *logs() {
-      while (!done || queue.length > 0) {
-        if (queue.length > 0) {
-          // biome-ignore lint/style/noNonNullAssertion: queue.length>0 guarantees item exists
-          yield queue.shift()!;
-        } else {
-          await new Promise<void>((r) => {
-            notify = r;
-          });
+      for (let i = 0; ; ) {
+        while (i < buf.length) {
+          // biome-ignore lint/style/noNonNullAssertion: i<buf.length guarantees item exists
+          yield buf[i++]!;
         }
+        if (closed) break;
+        await new Promise<void>((r) => {
+          waiters.push(r);
+        });
       }
     },
-    wait() {
-      return new Promise((resolve) => {
-        proc.on("close", (code) => resolve({ exitCode: code ?? 0 }));
-        // handle already-closed
-        if (done) resolve({ exitCode: proc.exitCode ?? 0 });
-      });
+    wait: waitClose,
+    kill: () => {
+      proc.kill();
+      return Promise.resolve();
+    },
+    async stdout() {
+      await waitClose();
+      return buf
+        .filter((e) => e.type === "stdout")
+        .map((e) => e.chunk ?? "")
+        .join("");
+    },
+    async stderr() {
+      await waitClose();
+      return buf
+        .filter((e) => e.type === "stderr")
+        .map((e) => e.chunk ?? "")
+        .join("");
     },
   };
 

@@ -10,6 +10,22 @@
     "./browser": {
       "import": "./dist/browser.js",
       "types": "./dist/browser.d.ts"
+    },
+    "./core": {
+      "import": "./dist/core.js",
+      "types": "./dist/core.d.ts"
+    },
+    "./adapters/local": {
+      "import": "./dist/adapters/local.js",
+      "types": "./dist/adapters/local.d.ts"
+    },
+    "./adapters/vercel-sandbox": {
+      "import": "./dist/adapters/vercel-sandbox.js",
+      "types": "./dist/adapters/vercel-sandbox.d.ts"
+    },
+    "./adapters/browser": {
+      "import": "./dist/adapters/browser.js",
+      "types": "./dist/adapters/browser.d.ts"
     }
   },
   "scripts": {

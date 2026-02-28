@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Sandbox, SandboxEvent, SandboxProvider } from "./index.js";
+import type { Runner, Sandbox, SandboxEvent, SandboxProvider } from "./index.js";
 
 describe("@bashkuna/core – type contracts", () => {
   it("SandboxEvent type is correct shape", () => {
@@ -14,6 +16,9 @@ describe("@bashkuna/core – type contracts", () => {
       runCommand: async () => ({
         async *logs() {},
         wait: async () => ({ exitCode: 0 }),
+        kill: async () => {},
+        stdout: async () => "",
+        stderr: async () => "",
       }),
       extendTimeout: async () => {},
       stop: async () => {},
@@ -29,5 +34,35 @@ describe("@bashkuna/core – type contracts", () => {
   it("exit event has exitCode", () => {
     const e: SandboxEvent = { type: "exit", exitCode: 42 };
     expect(e.exitCode).toBe(42);
+  });
+
+  it("Runner interface is assignable", () => {
+    const fakeRunner: Runner = {
+      exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+      spawn: async () => ({
+        async *logs() {},
+        wait: async () => ({ exitCode: 0 }),
+        kill: async () => {},
+        stdout: async () => "",
+        stderr: async () => "",
+      }),
+    };
+    expect(typeof fakeRunner.exec).toBe("function");
+    expect(typeof fakeRunner.spawn).toBe("function");
+  });
+});
+
+describe("@bashkuna/core – boundary guard (dist/core.js)", () => {
+  it("dist/core.js contains no node-only tokens or adapter imports", () => {
+    const distCore = resolve(__dirname, "../dist/core.js");
+    let src: string;
+    try {
+      src = readFileSync(distCore, "utf8");
+    } catch {
+      // Not yet built; skip guard in typecheck-only mode.
+      return;
+    }
+    const forbidden = /\bnode:|\bprocess\.|\bBuffer\b|@bashkuna\/sandbox/;
+    expect(src).not.toMatch(forbidden);
   });
 });

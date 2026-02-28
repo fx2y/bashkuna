@@ -106,10 +106,21 @@ echo ok > .bundlecheck.ok
 sources = ["packages/core/src/browser.ts"]
 outputs = [".bundlecheck.ok"]
 
+# ── bundlecheck:core ─────────────────────────────────────────────────────────
+[tasks."bundlecheck:core"]
+description = "no node-only tokens or adapter imports in core contract bundle"
+depends = ["build"]
+run = """
+node -e "const s=require('fs').readFileSync('packages/core/dist/core.js','utf8'); if(/\\bnode:|\\bprocess\\.\\b|\\bBuffer\\b|@bashkuna\\/sandbox/.test(s)){console.error('Forbidden token in core contract bundle!');process.exit(1)}"
+echo ok > .bundlecheck-core.ok
+"""
+sources = ["packages/core/src/core.ts", "packages/core/src/types.ts"]
+outputs = [".bundlecheck-core.ok"]
+
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck"
-depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck"]
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core"
+depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck", "bundlecheck:core"]
 run = "echo VERIFY_FAST_OK"
 
 # ── test:conformance ─────────────────────────────────────────────────────────
