@@ -1,0 +1,21 @@
+{
+  "name": "@bashkuna/sandboxd",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "dev": "node --watch dist/index.js",
+    "start": "node dist/index.js",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@bashkuna/core": "workspace:*",
+    "@bashkuna/sandbox-local": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "*",
+    "vitest": "*"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@bashkuna/core": ["./packages/core/src/index.ts"],
+      "@bashkuna/core/browser": ["./packages/core/src/browser.ts"],
+      "@bashkuna/sandbox-local": ["./packages/sandbox-local/src/index.ts"],
+      "@bashkuna/sandbox-docker": ["./packages/sandbox-docker/src/index.ts"],
+      "@bashkuna/sandbox-remote": ["./packages/sandbox-remote/src/index.ts"],
+      "@bashkuna/sandboxd": ["./packages/sandboxd/src/index.ts"],
+      "@bashkuna/commands-wasm": ["./packages/commands-wasm/src/index.ts"]
+    }
+  }
+}

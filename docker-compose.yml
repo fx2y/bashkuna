@@ -1,0 +1,7 @@
+services:
+  sandboxd:
+    build: ./packages/sandboxd
+    ports: ["8787:8787"]
+    volumes: ["./:/repo"]
+    environment:
+      NODE_ENV: production

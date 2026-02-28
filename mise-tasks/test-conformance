@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="conformance suite across providers (local+docker)"
+set -euo pipefail
+
+echo "=== conformance: local ==="
+PROVIDER=local pnpm -C packages/conformance-testkit test
+
+if [[ "${RUN_DOCKER:-0}" == "1" ]]; then
+  echo "=== conformance: docker ==="
+  PROVIDER=docker pnpm -C packages/conformance-testkit test
+fi

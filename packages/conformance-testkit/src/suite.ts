@@ -1,0 +1,73 @@
+import type { SandboxEvent, SandboxProvider } from "@bashkuna/core";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Defines the full conformance suite against a SandboxProvider.
+ * Run this function inside a vitest describe block.
+ * Covers: lifecycle, log-streaming, encoding, Vercel-compat adapter smoke.
+ */
+export function defineConformanceSuite(provider: SandboxProvider, label: string): void {
+  describe(`conformance [${label}]`, () => {
+    // ── lifecycle ──────────────────────────────────────────────────────────
+    it("lifecycle: create→runCommand→extendTimeout→stop (no throw)", async () => {
+      const sandbox = await provider.create();
+      const handle = await sandbox.runCommand("echo", ["hello"]);
+      await sandbox.extendTimeout(5_000);
+      const { exitCode } = await handle.wait();
+      await sandbox.stop();
+      expect(exitCode).toBe(0);
+    });
+
+    // ── log streaming ──────────────────────────────────────────────────────
+    it("log streaming: emits stdout events with non-empty chunk", async () => {
+      const sandbox = await provider.create();
+      const handle = await sandbox.runCommand("echo", ["hello"]);
+      const events: SandboxEvent[] = [];
+      for await (const e of handle.logs()) {
+        events.push(e);
+      }
+      await sandbox.stop();
+      expect(events.some((e) => e.type === "stdout" && (e.chunk?.length ?? 0) > 0)).toBe(true);
+    });
+
+    // ── encoding ───────────────────────────────────────────────────────────
+    it("encoding: UTF-8 torture (CJK+emoji+SMP)", async () => {
+      const torture = "CJK✓🙂𝄞";
+      const sandbox = await provider.create();
+      const handle = await sandbox.runCommand("printf", ["%s", torture]);
+      const events: SandboxEvent[] = [];
+      for await (const e of handle.logs()) {
+        events.push(e);
+      }
+      await sandbox.stop();
+      const out = events
+        .filter((e) => e.type === "stdout")
+        .map((e) => e.chunk ?? "")
+        .join("");
+      expect(out).toContain(torture);
+    });
+
+    // ── exit code propagation ──────────────────────────────────────────────
+    it("exit code: non-zero propagated correctly", async () => {
+      const sandbox = await provider.create();
+      const handle = await sandbox.runCommand("sh", ["-c", "exit 42"]);
+      const { exitCode } = await handle.wait();
+      await sandbox.stop();
+      expect(exitCode).toBe(42);
+    });
+
+    // ── Vercel adapter smoke ───────────────────────────────────────────────
+    it("adapter smoke: create→runCommand→extendTimeout→stop (Vercel shape)", async () => {
+      // Vercel Sandbox SDK contract: no throw across full lifecycle
+      const sandbox = await provider.create();
+      await expect(
+        (async () => {
+          const handle = await sandbox.runCommand("echo", ["vercel-compat"]);
+          await sandbox.extendTimeout(1_000);
+          await handle.wait();
+          await sandbox.stop();
+        })(),
+      ).resolves.toBeUndefined();
+    });
+  });
+}

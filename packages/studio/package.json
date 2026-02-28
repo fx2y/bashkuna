@@ -1,0 +1,20 @@
+{
+  "name": "@bashkuna/studio",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "dev": "node --watch dist/index.js",
+    "test:e2e": "playwright test",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@bashkuna/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "*",
+    "typescript": "*",
+    "vitest": "*"
+  }
+}

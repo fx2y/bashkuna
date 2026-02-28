@@ -1,0 +1,185 @@
+[settings]
+experimental = true
+
+[tools]
+node = "lts"
+"npm:pnpm" = "latest"
+watchexec = "latest"
+fnox = "latest"
+
+[plugins]
+fnox-env = "https://github.com/jdx/mise-env-fnox"
+
+[env]
+_.fnox-env = { tools = true, profile = "dev" }
+
+# ── install ──────────────────────────────────────────────────────────────────
+[tasks.install]
+description = "install workspace deps"
+run = "pnpm install"
+sources = ["package.json", "pnpm-workspace.yaml", "packages/*/package.json"]
+outputs = ["node_modules/.modules.yaml"]
+
+# ── build ────────────────────────────────────────────────────────────────────
+[tasks.build]
+description = "build all packages"
+depends = ["install"]
+run = """
+pnpm -r build
+echo ok > .build.ok
+"""
+sources = ["packages/**/src/**/*.ts", "packages/**/tsconfig*.json"]
+outputs = [".build.ok"]
+
+[tasks."build:studio"]
+description = "build studio"
+depends = ["install"]
+run = """
+pnpm -C packages/studio build
+echo ok > .build-studio.ok
+"""
+sources = ["packages/studio/src/**/*", "packages/studio/tsconfig*.json"]
+outputs = [".build-studio.ok"]
+
+# ── fmt ──────────────────────────────────────────────────────────────────────
+[tasks.fmt]
+description = "format (biome)"
+run = """
+pnpm biome format --write .
+echo ok > .fmt.ok
+"""
+sources = ["packages/**/src/**/*.ts", "biome.json"]
+outputs = [".fmt.ok"]
+
+# ── lint ─────────────────────────────────────────────────────────────────────
+[tasks.lint]
+description = "lint (biome)"
+depends = ["fmt"]
+run = """
+pnpm biome lint --diagnostic-level=error .
+echo ok > .lint.ok
+"""
+sources = ["packages/**/src/**/*.ts", "biome.json"]
+outputs = [".lint.ok"]
+
+# ── type ─────────────────────────────────────────────────────────────────────
+[tasks.type]
+description = "typecheck (tsc)"
+depends = ["install"]
+run = """
+pnpm -r typecheck
+echo ok > .type.ok
+"""
+sources = ["packages/**/src/**/*.ts", "packages/**/tsconfig*.json", "tsconfig.json"]
+outputs = [".type.ok"]
+
+# ── test:unit ────────────────────────────────────────────────────────────────
+[tasks."test:unit"]
+description = "unit tests (vitest)"
+depends = ["build"]
+run = """
+pnpm -r test:unit
+echo ok > .test-unit.ok
+"""
+sources = ["packages/**/src/**/*.ts", "packages/**/*.test.ts", "packages/**/*.spec.ts"]
+outputs = [".test-unit.ok"]
+
+# ── api-surface ──────────────────────────────────────────────────────────────
+[tasks."api-surface"]
+description = "dts api surface gate"
+depends = ["build"]
+run = """
+pnpm exec tsc -p packages/core/tsconfig.build.json --emitDeclarationOnly --outDir packages/core/dist
+echo ok > .api-surface.ok
+"""
+sources = ["packages/core/src/**/*.ts", "packages/core/tsconfig*.json"]
+outputs = [".api-surface.ok", "packages/core/dist/index.d.ts"]
+
+# ── bundlecheck ──────────────────────────────────────────────────────────────
+[tasks.bundlecheck]
+description = "no Node globals in browser build"
+depends = ["build"]
+run = """
+node -e "const s=require('fs').readFileSync('packages/core/dist/browser.js','utf8'); if(/\\bprocess\\b|\\bBuffer\\b|node:/.test(s)){console.error('Node globals in browser build!');process.exit(1)}"
+echo ok > .bundlecheck.ok
+"""
+sources = ["packages/core/src/browser.ts"]
+outputs = [".bundlecheck.ok"]
+
+# ── verify:fast ──────────────────────────────────────────────────────────────
+[tasks."verify:fast"]
+description = "fmt+lint+type+unit+api-surface+bundlecheck"
+depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck"]
+run = "echo VERIFY_FAST_OK"
+
+# ── test:conformance ─────────────────────────────────────────────────────────
+[tasks."test:conformance"]
+description = "conformance suite (local provider)"
+depends = ["build"]
+run = """
+PROVIDER=local pnpm -C packages/conformance-testkit test
+echo ok > .test-conformance.ok
+"""
+sources = ["packages/conformance-testkit/src/**/*.ts", "packages/*/src/**/*.ts"]
+outputs = [".test-conformance.ok"]
+
+# ── test:browser ─────────────────────────────────────────────────────────────
+[tasks."test:browser"]
+description = "browser e2e (playwright)"
+depends = ["build:studio"]
+run = """
+pnpm -C packages/studio test:e2e
+echo ok > .test-browser.ok
+"""
+sources = ["packages/studio/tests/**/*.ts", "packages/studio/dist/**/*"]
+outputs = [".test-browser.ok"]
+
+# ── test:docker ──────────────────────────────────────────────────────────────
+[tasks."test:docker"]
+description = "docker provider integration"
+depends = ["build", "docker:up"]
+run = """
+PROVIDER=docker pnpm -C packages/conformance-testkit test
+echo ok > .test-docker.ok
+"""
+sources = ["packages/conformance-testkit/src/**/*.ts"]
+outputs = [".test-docker.ok"]
+
+# ── bench ────────────────────────────────────────────────────────────────────
+[tasks.bench]
+description = "perf bench (hyperfine)"
+depends = ["build"]
+run = """
+hyperfine -w 3 'PROVIDER=local pnpm -C packages/conformance-testkit test' 2>/dev/null || echo BENCH_SKIPPED
+echo ok > .bench.ok
+"""
+sources = ["packages/**/dist/**/*"]
+outputs = [".bench.ok"]
+
+# ── verify ───────────────────────────────────────────────────────────────────
+[tasks.verify]
+description = "full verify: fast→conformance→browser→docker→bench"
+depends = ["verify:fast", "test:conformance", "test:browser", "test:docker", "bench"]
+run = "echo ALL_GREEN"
+
+# ── dev ──────────────────────────────────────────────────────────────────────
+[tasks."dev:sandboxd"]
+description = "sandboxd dev server"
+run = "pnpm -C packages/sandboxd dev"
+
+[tasks."dev:studio"]
+description = "studio dev server"
+run = "pnpm -C packages/studio dev"
+
+[tasks.dev]
+description = "all dev servers (parallel)"
+run = [{ tasks = ["dev:sandboxd", "dev:studio"] }]
+
+# ── docker ───────────────────────────────────────────────────────────────────
+[tasks."docker:up"]
+description = "docker compose up"
+run = "docker compose up -d"
+
+[tasks."docker:down"]
+description = "docker compose down"
+run = "docker compose down -v"

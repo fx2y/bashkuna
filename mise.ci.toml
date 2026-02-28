@@ -1,0 +1,4 @@
+# CI environment overrides
+[env]
+CI = "1"
+# fnox not required in CI (secrets injected via env)

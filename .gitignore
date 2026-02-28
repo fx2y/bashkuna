@@ -1,0 +1,29 @@
+node_modules/
+dist/
+.turbo/
+
+# mise local overrides (never commit)
+mise.local.toml
+mise.*.local.toml
+
+# task stamp files
+.fmt.ok
+.lint.ok
+.type.ok
+.build.ok
+.build-studio.ok
+.test-unit.ok
+.test-conformance.ok
+.test-browser.ok
+.test-docker.ok
+.bench.ok
+.api-surface.ok
+.bundlecheck.ok
+
+# playwright
+test-results/
+playwright-report/
+
+# env
+.env
+.env.*

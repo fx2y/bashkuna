@@ -1,0 +1,2 @@
+# pin env early; loaded before any mise.toml
+env = ["development"]

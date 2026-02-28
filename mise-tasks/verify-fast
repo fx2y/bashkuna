@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="fmt+lint+type+unit+api-surface+bundlecheck"
+set -euo pipefail
+mise run fmt lint type "test:unit" "api-surface" bundlecheck
