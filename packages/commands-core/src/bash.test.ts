@@ -1,0 +1,328 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { Bash } from "./bash.js";
+import { nodeFsContext } from "./fs-node.js";
+import { parseShell } from "./parse.js";
+import { readInputFilesText, readInputFilesBytes } from "./io.js";
+import type { FsContext, FileStat } from "./types.js";
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+/** Minimal in-memory FsContext for isolated tests. */
+function memFs(files: Record<string, string>, dirs: string[] = []): FsContext {
+  return {
+    readFile: async (p) => {
+      const content = files[p];
+      if (content === undefined) throw new Error(`ENOENT: ${p}`);
+      return content;
+    },
+    readFileBuffer: async (p) => {
+      const content = files[p];
+      if (content === undefined) throw new Error(`ENOENT: ${p}`);
+      return new TextEncoder().encode(content);
+    },
+    stat: async (p): Promise<FileStat> => {
+      if (dirs.includes(p)) return { isDirectory: true, isSymbolicLink: false, mode: 0o755 };
+      if (files[p] !== undefined) return { isDirectory: false, isSymbolicLink: false, mode: 0o644 };
+      throw new Error(`ENOENT: ${p}`);
+    },
+    readdir: async (p) => {
+      const prefix = p.endsWith("/") ? p : `${p}/`;
+      const entries = [
+        ...Object.keys(files)
+          .filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
+          .map((k) => k.slice(prefix.length)),
+        ...dirs
+          .filter((d) => d.startsWith(prefix) && !d.slice(prefix.length).includes("/"))
+          .map((d) => d.slice(prefix.length)),
+      ];
+      if (!entries.length) throw new Error(`ENOENT: ${p}`);
+      return [...new Set(entries)];
+    },
+  };
+}
+
+// ── parseShell ────────────────────────────────────────────────────────────────
+describe("parseShell", () => {
+  it("splits basic tokens", () => {
+    expect(parseShell("cat file.txt")).toEqual(["cat", "file.txt"]);
+  });
+  it("handles single-quoted tokens", () => {
+    expect(parseShell("echo 'hello world'")).toEqual(["echo", "hello world"]);
+  });
+  it("handles double-quoted tokens", () => {
+    expect(parseShell('echo "hello world"')).toEqual(["echo", "hello world"]);
+  });
+  it("collapses multiple spaces", () => {
+    expect(parseShell("  cat   a  b  ")).toEqual(["cat", "a", "b"]);
+  });
+  it("empty string returns empty array", () => {
+    expect(parseShell("")).toEqual([]);
+  });
+});
+
+// ── io helpers ────────────────────────────────────────────────────────────────
+describe("readInputFilesText", () => {
+  it("returns text contents of multiple files", async () => {
+    const fs = memFs({ "/a.txt": "hello", "/b.txt": "world" });
+    const results = await readInputFilesText({ fs }, ["/a.txt", "/b.txt"]);
+    expect(results).toEqual(["hello", "world"]);
+  });
+});
+
+describe("readInputFilesBytes", () => {
+  it("returns byte arrays", async () => {
+    const fs = memFs({ "/a.txt": "abc" });
+    const [bytes] = await readInputFilesBytes({ fs }, ["/a.txt"]);
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(bytes)).toBe("abc");
+  });
+});
+
+// ── cat command ───────────────────────────────────────────────────────────────
+describe("Bash: cat", () => {
+  it("concatenates files", async () => {
+    const bash = new Bash({ fs: memFs({ "/a.txt": "foo", "/b.txt": "bar" }), cwd: "/" });
+    const r = await bash.exec("cat /a.txt /b.txt");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toBe("foobar");
+  });
+
+  it("returns stdin when no files", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    // stdin is empty by default; cat with no args returns stdin
+    const r = await bash.exec("cat");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toBe("");
+  });
+
+  it("handles UTF-8 CJK correctly (ST.C1.02)", async () => {
+    const bash = new Bash({ fs: memFs({ "/cjk.txt": "中文テスト한국어" }), cwd: "/" });
+    const r = await bash.exec("cat /cjk.txt");
+    expect(r.stdout).toBe("中文テスト한국어");
+  });
+
+  it("returns exitCode 1 on missing file", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    const r = await bash.exec("cat /missing.txt");
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("ENOENT");
+  });
+});
+
+// ── jq command ────────────────────────────────────────────────────────────────
+describe("Bash: jq", () => {
+  it("identity filter '.' pretty-prints JSON", async () => {
+    const bash = new Bash({ fs: memFs({ "/t.json": '{"a":1}' }), cwd: "/" });
+    const r = await bash.exec("jq . /t.json");
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ a: 1 });
+  });
+
+  it(".key extracts string field", async () => {
+    const bash = new Bash({
+      fs: memFs({ "/t.json": '{"설정":"settings"}' }),
+      cwd: "/",
+    });
+    const r = await bash.exec("jq .설정 /t.json");
+    expect(r.exitCode).toBe(0);
+    // jq outputs JSON-encoded string: "settings"
+    expect(r.stdout.trim()).toBe('"settings"');
+  });
+
+  it("returns error on invalid JSON", async () => {
+    const bash = new Bash({ fs: memFs({ "/bad.json": "not-json" }), cwd: "/" });
+    const r = await bash.exec("jq . /bad.json");
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toMatch(/parse error/);
+  });
+});
+
+// ── base64 command ────────────────────────────────────────────────────────────
+describe("Bash: base64", () => {
+  it("encodes text via UTF-8 bytes (ST.C1.03)", async () => {
+    const bash = new Bash({ fs: memFs({ "/t.txt": "hello" }), cwd: "/" });
+    const r = await bash.exec("base64 /t.txt");
+    expect(r.exitCode).toBe(0);
+    // node: Buffer.from("hello").toString("base64") === "aGVsbG8="
+    expect(r.stdout.trim()).toBe(Buffer.from("hello").toString("base64"));
+  });
+
+  it("encodes Korean text correctly via TextEncoder (not charCodeAt)", async () => {
+    const bash = new Bash({ fs: memFs({ "/k.txt": "안녕" }), cwd: "/" });
+    const r = await bash.exec("base64 /k.txt");
+    const expected = Buffer.from(new TextEncoder().encode("안녕")).toString("base64");
+    expect(r.stdout.trim()).toBe(expected);
+  });
+
+  it("decodes base64 back to UTF-8 text (ST.C1.04)", async () => {
+    const encoded = Buffer.from("안녕", "utf8").toString("base64");
+    const bash = new Bash({ fs: memFs({ "/enc.b64": encoded }), cwd: "/" });
+    const r = await bash.exec("base64 -d /enc.b64");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toBe("안녕");
+  });
+
+  it("encode→decode round-trips emoji correctly", async () => {
+    const bash = new Bash({ fs: memFs({ "/e.txt": "🙂𝄞" }), cwd: "/" });
+    const enc = await bash.exec("base64 /e.txt");
+    const encoded = enc.stdout.trim();
+    const bash2 = new Bash({ fs: memFs({ "/e.b64": encoded }), cwd: "/" });
+    const dec = await bash2.exec("base64 -d /e.b64");
+    expect(dec.stdout).toBe("🙂𝄞");
+  });
+});
+
+// ── strings command ───────────────────────────────────────────────────────────
+describe("Bash: strings", () => {
+  it("extracts printable sequences ≥4 chars (ST.C1.05)", async () => {
+    const bash = new Bash({ fs: memFs({ "/b.bin": "ABC\x00DEFGHI\x00XY" }), cwd: "/" });
+    const r = await bash.exec("strings /b.bin");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("DEFGHI");
+    expect(r.stdout).not.toContain("ABC"); // only 3 chars, below threshold
+  });
+
+  it("keeps Unicode chars (Korean, CJK)", async () => {
+    const bash = new Bash({ fs: memFs({ "/u.txt": "안녕하세요 hello" }), cwd: "/" });
+    const r = await bash.exec("strings /u.txt");
+    expect(r.stdout).toContain("안녕하세요");
+  });
+
+  it("-n flag sets minimum length", async () => {
+    const bash = new Bash({ fs: memFs({ "/b.bin": "ABCDE\x00XY" }), cwd: "/" });
+    const r = await bash.exec("strings -n 6 /b.bin");
+    expect(r.stdout).not.toContain("ABCDE"); // only 5 chars
+    const r2 = await bash.exec("strings -n 4 /b.bin");
+    expect(r2.stdout).toContain("ABCDE");
+  });
+});
+
+// ── ls command ────────────────────────────────────────────────────────────────
+describe("Bash: ls", () => {
+  it("lists directory entries", async () => {
+    const bash = new Bash({
+      fs: memFs({ "/dir/a.txt": "x", "/dir/b.txt": "y" }),
+      cwd: "/",
+    });
+    const r = await bash.exec("ls /dir");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("a.txt");
+    expect(r.stdout).toContain("b.txt");
+  });
+
+  it("-F appends / suffix for directories (ST.C1.06)", async () => {
+    const bash = new Bash({
+      fs: memFs({ "/root/file.txt": "x" }, ["/root/subdir"]),
+      cwd: "/",
+    });
+    const r = await bash.exec("ls -F /root");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("subdir/");
+    expect(r.stdout).toContain("file.txt");
+    expect(r.stdout).not.toContain("file.txt/");
+  });
+
+  it("returns error for non-existent directory", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    const r = await bash.exec("ls /nonexistent");
+    expect(r.exitCode).toBe(1);
+  });
+});
+
+// ── Bash dispatcher ───────────────────────────────────────────────────────────
+describe("Bash: dispatcher", () => {
+  it("unknown command returns exitCode 127 without runner", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    const r = await bash.exec("unknown-cmd");
+    expect(r.exitCode).toBe(127);
+    expect(r.stderr).toContain("unknown-cmd");
+  });
+
+  it("custom registered command is dispatched", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    bash.reg.set("greet", async () => ({ stdout: "hi\n", stderr: "", exitCode: 0 }));
+    const r = await bash.exec("greet");
+    expect(r.stdout).toBe("hi\n");
+  });
+
+  it("spawn wraps result into CommandHandle for registered commands", async () => {
+    const bash = new Bash({ fs: memFs({ "/a.txt": "hello" }), cwd: "/" });
+    const handle = await bash.spawn("cat /a.txt");
+    expect(await handle.stdout()).toBe("hello");
+    const { exitCode } = await handle.wait();
+    expect(exitCode).toBe(0);
+  });
+
+  it("spawn streams events via logs()", async () => {
+    const bash = new Bash({ fs: memFs({ "/a.txt": "hello" }), cwd: "/" });
+    const handle = await bash.spawn("cat /a.txt");
+    const events = [];
+    for await (const e of handle.logs()) events.push(e);
+    expect(events.some((e) => e.type === "stdout" && e.chunk === "hello")).toBe(true);
+  });
+
+  it("fallthrough to LocalRunner for unregistered commands", async () => {
+    // Import LocalRunner at runtime (Node.js only test)
+    const { LocalRunner } = await import("@bashkuna/core/adapters/local");
+    const bash = new Bash({ runner: new LocalRunner(), cwd: process.cwd() });
+    const r = await bash.exec("echo hello");
+    expect(r.stdout.trim()).toBe("hello");
+    expect(r.exitCode).toBe(0);
+  });
+
+  it("recursion guard: depth>0 returns 127 for unregistered cmd without hook", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    bash.reg.set("recursive", async (ctx) => ctx.exec("unknown-inner"));
+    const r = await bash.exec("recursive");
+    expect(r.exitCode).toBe(127);
+    expect(r.stderr).toContain("unknown-inner");
+  });
+});
+
+// ── nodeFsContext (real FS) ───────────────────────────────────────────────────
+describe("nodeFsContext", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = join(tmpdir(), `bashkuna-test-${Date.now()}`);
+    await mkdir(dir, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("readFile reads UTF-8 text", async () => {
+    await writeFile(join(dir, "t.txt"), "hello 中文", "utf8");
+    const fs = nodeFsContext(dir);
+    expect(await fs.readFile("t.txt")).toBe("hello 中文");
+  });
+
+  it("readFileBuffer reads bytes", async () => {
+    await writeFile(join(dir, "b.bin"), Buffer.from([0x01, 0x02, 0x03]));
+    const fs = nodeFsContext(dir);
+    const bytes = await fs.readFileBuffer("b.bin");
+    expect(bytes[0]).toBe(1);
+    expect(bytes[2]).toBe(3);
+  });
+
+  it("readdir lists files", async () => {
+    await writeFile(join(dir, "a.txt"), "");
+    await writeFile(join(dir, "b.txt"), "");
+    const fs = nodeFsContext(dir);
+    const entries = await fs.readdir(dir);
+    expect(entries).toContain("a.txt");
+    expect(entries).toContain("b.txt");
+  });
+
+  it("stat returns correct metadata", async () => {
+    await writeFile(join(dir, "f.txt"), "x");
+    const fs = nodeFsContext(dir);
+    const st = await fs.stat(join(dir, "f.txt"));
+    expect(st.isDirectory).toBe(false);
+    expect(st.isSymbolicLink).toBe(false);
+  });
+});

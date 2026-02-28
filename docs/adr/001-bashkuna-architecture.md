@@ -93,12 +93,47 @@ graph TD
 
 ---
 
-## 6. Implementation Status (spec-0/01-tasks)
-| Phase | Components | Status | Notes |
-|---|---|---|---|
-| **Meta** | `db-init`, `root-config`, `ci-workflow` | ✅ DONE | Baseline configured. |
-| **Mise** | `mise.toml`, `mise.ci.toml`, `mise-tasks/*` | ✅ DONE | DAG + Stamps working. |
-| **Pkgs** | `core`, `sandbox-local`, `conformance` | ✅ DONE | `verify:fast` GREEN, conformance 5/5. |
-| **Stubs**| `sandbox-docker`, `sandbox-remote`, `studio` | ✅ DONE | Stubs mapped. |
+## 6. Runner Architecture & Adapter Split (C0)
 
-*Generated from `00-learnings.sqlite` and `01-tasks.sqlite`.*
+### 6.1 Seam: Runner is the contract, not Sandbox
+
+```
+@bashkuna/core          ← pure contract (Runner, CommandHandle, ExecResult, Command, MissingHook)
+ ├── adapters/local     ← LocalRunner + LocalProvider (node:child_process)
+ ├── adapters/vercel-sandbox ← VercelSandboxCompat (Vercel SDK shape, for migration only)
+ └── adapters/browser   ← browser-safe types only
+```
+
+**Invariants:**
+- Core barrel (`/core` subpath) contains zero `node:*` / `process.` / `Buffer` / adapter imports (CI-enforced).
+- `Sandbox` is an interface; adapters use unique class names (never `class Sandbox`).
+- `VercelSandboxCompat` root re-export deprecated; one-release bridge only.
+
+### 6.2 Import Migration Table
+
+| Old (deprecated) | New (preferred) | Notes |
+|---|---|---|
+| `import { VercelSandboxCompat } from "@bashkuna/core"` | `import { VercelSandboxCompat } from "@bashkuna/core/adapters/vercel-sandbox"` | Removed next release |
+| `import { Sandbox } from "@bashkuna/core"` | `import type { Sandbox } from "@bashkuna/core"` | Interface only; no runtime value |
+| `import { LocalRunner } from "@bashkuna/sandbox-local"` | `import { LocalRunner } from "@bashkuna/core/adapters/local"` | sandbox-local is now a thin re-export |
+
+**Deprecation window:** root `VercelSandboxCompat` re-export removed in N+1 release. Migrate before next major.
+
+### 6.3 Dispatcher (C0.T4)
+
+`createDispatcher(onMissing?)` returns `{ reg, dispatch }`:
+- `reg`: `Map<string, Command>` — register pure TS commands.
+- `dispatch(name)`: resolves command or invokes `onMissing` once; recursion blocked at `depth>0`.
+- `chainMissing(...hooks)`: compose multiple `MissingHook`s (first non-null wins).
+- `notFound(name)`: canonical `{ exitCode: 127 }` result.
+
+---
+
+## 7. Implementation Status (spec-0/02-tasks)
+| Cycle | Tasks | Status | Notes |
+|---|---|---|---|
+| **C0** | T0..T5 | ✅ DONE | Contract split, LocalRunner, VercelSandboxCompat, dispatcher, conformance |
+| **C0.T6** | README + ADR | ✅ DONE | This file; packages/core/README.md |
+| **C1.P0** | commands-core runtime | 🚧 IN PROGRESS | Bash class, cat/jq/base64/strings/ls |
+
+*Generated from `00-learnings.sqlite` and `02-htn.sqlite`.*

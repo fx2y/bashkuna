@@ -15,7 +15,8 @@
       "@bashkuna/sandbox-docker": ["./packages/sandbox-docker/src/index.ts"],
       "@bashkuna/sandbox-remote": ["./packages/sandbox-remote/src/index.ts"],
       "@bashkuna/sandboxd": ["./packages/sandboxd/src/index.ts"],
-      "@bashkuna/commands-wasm": ["./packages/commands-wasm/src/index.ts"]
+      "@bashkuna/commands-wasm": ["./packages/commands-wasm/src/index.ts"],
+      "@bashkuna/commands-core": ["./packages/commands-core/src/index.ts"]
     }
   }
 }
