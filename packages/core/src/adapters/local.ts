@@ -103,12 +103,10 @@ export class LocalRunner implements Runner {
  * Legacy SandboxProvider wrapper for backward compatibility.
  */
 export const LocalProvider: SandboxProvider = {
-  create: async () => {
-    const runner = new LocalRunner();
-    return {
-      runCommand: (cmd, args = []) => runner.spawn([cmd, ...args].join(" ")),
-      extendTimeout: async () => {},
-      stop: async () => {},
-    };
-  },
+  create: async () => ({
+    // Bypass sh -c to preserve cmd/args structure (avoids shell re-parsing).
+    runCommand: (cmd, args = []) => Promise.resolve(spawnHandle(cmd, args)),
+    extendTimeout: async () => {},
+    stop: async () => {},
+  }),
 };

@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 /**
  * Defines the full conformance suite against a SandboxProvider.
  * Run this function inside a vitest describe block.
- * Covers: lifecycle, log-streaming, encoding, Vercel-compat adapter smoke.
+ * Covers: lifecycle, log-streaming, encoding, Vercel-compat adapter smoke,
+ *         behavior matrix (no-op semantics, runCommand stdout(), stop idempotent).
  */
 export function defineConformanceSuite(provider: SandboxProvider, label: string): void {
   describe(`conformance [${label}]`, () => {
@@ -68,6 +69,36 @@ export function defineConformanceSuite(provider: SandboxProvider, label: string)
           await sandbox.stop();
         })(),
       ).resolves.toBeUndefined();
+    });
+
+    // ── SandboxOptions behavior matrix (C0.T3.3) ──────────────────────────
+    // Locks the no-op semantics of extendTimeout and stop; runCommand stdout() contract.
+
+    it("behavior matrix: extendTimeout returns undefined (is no-op)", async () => {
+      const sandbox = await provider.create();
+      const result = await sandbox.extendTimeout(9_999);
+      await sandbox.stop();
+      expect(result).toBeUndefined();
+    });
+
+    it("behavior matrix: stop returns undefined (is no-op)", async () => {
+      const sandbox = await provider.create();
+      const result = await sandbox.stop();
+      expect(result).toBeUndefined();
+    });
+
+    it("behavior matrix: stop is idempotent (safe to call multiple times)", async () => {
+      const sandbox = await provider.create();
+      await sandbox.stop();
+      await expect(sandbox.stop()).resolves.toBeUndefined();
+    });
+
+    it("behavior matrix: runCommand stdout() collects full output", async () => {
+      const sandbox = await provider.create();
+      const handle = await sandbox.runCommand("echo", ["matrix-check"]);
+      const out = await handle.stdout();
+      await sandbox.stop();
+      expect(out.trim()).toBe("matrix-check");
     });
   });
 }

@@ -11,3 +11,9 @@ export type {
   Sandbox,
   SandboxProvider,
 } from "./types.js";
+
+/**
+ * @deprecated Use @bashkuna/core/adapters/vercel-sandbox directly. Removed next release.
+ * One-release bridge: `import { VercelSandboxCompat } from "@bashkuna/core"` still resolves.
+ */
+export { VercelSandboxCompat } from "./adapters/vercel-sandbox.js";
