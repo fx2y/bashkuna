@@ -1,1 +1,1 @@
-export { defineConformanceSuite } from "./suite.js";
+export { defineConformanceSuite, defineRunnerParitySuite } from "./suite.js";

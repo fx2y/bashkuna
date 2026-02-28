@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Runner, Sandbox, SandboxEvent, SandboxProvider } from "./index.js";
+import * as core from "./index.js";
 
 describe("@bashkuna/core – type contracts", () => {
   it("SandboxEvent type is correct shape", () => {
@@ -64,5 +65,20 @@ describe("@bashkuna/core – boundary guard (dist/core.js)", () => {
     }
     const forbidden = /\bnode:|\bprocess\.|\bBuffer\b|@bashkuna\/sandbox/;
     expect(src).not.toMatch(forbidden);
+  });
+});
+
+// C0.T5.2 – API minimality lock (ST.C0.08)
+// Locks the exported value surface of @bashkuna/core. Adding exports requires explicit RFC.
+describe("@bashkuna/core – API minimality lock", () => {
+  it("exported value keys are locked (update snapshot on intentional additions)", () => {
+    expect(Object.keys(core).sort()).toMatchInlineSnapshot(`
+      [
+        "VercelSandboxCompat",
+        "chainMissing",
+        "createDispatcher",
+        "notFound",
+      ]
+    `);
   });
 });

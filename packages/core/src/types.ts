@@ -45,6 +45,26 @@ export interface Runner {
   spawn(cmd: string, opts?: ExecOpts): Promise<CommandHandle>;
 }
 
+/** Context passed to Commands and MissingHooks; enables cross-command dispatch without importing runner. */
+export interface CommandContext {
+  /** Invoke another registered command by name. Depth-tracked: hook calls recurse at depth≥1 → notFound. */
+  exec: (name: string) => Promise<ExecResult>;
+  /** Call depth (0=top-level). Hook sees depth=1; further exec increments prevent infinite recursion. */
+  depth: number;
+}
+
+/** Callable stored in the command registry. */
+export type Command = (ctx: CommandContext) => Promise<ExecResult>;
+
+/**
+ * Missing-command fallback hook. Return null to fall through to notFound (exitCode 127).
+ * Guard: invoked only at depth=0; hook's ctx.exec calls return notFound immediately.
+ */
+export type MissingHook = (
+  cmd: string,
+  ctx: CommandContext,
+) => ExecResult | null | Promise<ExecResult | null>;
+
 /**
  * @deprecated Use Runner instead. Will be removed in a future release.
  * Legacy sandbox instance mirroring Vercel Sandbox SDK: runCommand / extendTimeout / stop.

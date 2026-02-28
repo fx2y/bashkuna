@@ -10,7 +10,12 @@ export type {
   // Compat aliases: deprecated; migrate to Runner.
   Sandbox,
   SandboxProvider,
+  // Dispatcher contract
+  CommandContext,
+  Command,
+  MissingHook,
 } from "./types.js";
+export { createDispatcher, chainMissing, notFound } from "./dispatcher.js";
 
 /**
  * @deprecated Use @bashkuna/core/adapters/vercel-sandbox directly. Removed next release.

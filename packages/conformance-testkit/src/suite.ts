@@ -1,4 +1,4 @@
-import type { SandboxEvent, SandboxProvider } from "@bashkuna/core";
+import type { Runner, SandboxEvent, SandboxProvider } from "@bashkuna/core";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -100,5 +100,31 @@ export function defineConformanceSuite(provider: SandboxProvider, label: string)
       await sandbox.stop();
       expect(out.trim()).toBe("matrix-check");
     });
+  });
+}
+
+/**
+ * Runner parity suite (C0.T5.1): asserts two Runner impls produce identical output.
+ * Deterministic scripts: stdout, UTF-8, exit code, stderr.
+ * Usage: defineRunnerParitySuite(new LocalRunner(), vercelAsRunner, "local-vs-vercel-compat")
+ */
+export function defineRunnerParitySuite(a: Runner, b: Runner, label: string): void {
+  // ST.C0.09: compare exec output across runners for deterministic scripts
+  const cases: [string, string][] = [
+    ["echo-stdout", "printf 'hello\\n'"],
+    ["utf8-cjk", "printf '中文\\n'"],
+    ["exit-code-42", "sh -c 'exit 42'"],
+    ["stderr-output", "printf 'err\\n' >&2"],
+  ];
+
+  describe(`runner-parity [${label}]`, () => {
+    for (const [name, script] of cases) {
+      it(`parity: ${name}`, async () => {
+        const [ra, rb] = await Promise.all([a.exec(script), b.exec(script)]);
+        expect(ra.stdout).toBe(rb.stdout);
+        expect(ra.stderr).toBe(rb.stderr);
+        expect(ra.exitCode).toBe(rb.exitCode);
+      });
+    }
   });
 }
