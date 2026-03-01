@@ -68,8 +68,9 @@ async function streamLogs(res: ServerResponse, cmd: ICommand): Promise<void> {
   for await (const entry of cmd.logs()) {
     res.write(`event: ${entry.stream}\ndata: ${JSON.stringify(entry.data)}\n\n`);
   }
-  // Emit done marker; client closes connection
-  res.write("event: done\ndata: {}\n\n");
+  // logs() exhausted means process exited; wait() resolves immediately for exitCode
+  const { exitCode } = await cmd.wait();
+  res.write(`event: done\ndata: ${JSON.stringify({ exitCode })}\n\n`);
   res.end();
 }
 
