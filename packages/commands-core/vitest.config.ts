@@ -11,6 +11,10 @@ export default defineConfig({
     alias: [
       // Subpath aliases MUST precede base package alias (prefix-match order).
       {
+        find: "@bashkuna/commands-core/browser",
+        replacement: resolve(__dirname, "src/browser.ts"),
+      },
+      {
         find: "@bashkuna/core/adapters/local",
         replacement: resolve(__dirname, "../core/src/adapters/local.ts"),
       },

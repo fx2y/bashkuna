@@ -117,10 +117,32 @@ echo ok > .bundlecheck-core.ok
 sources = ["packages/core/src/core.ts", "packages/core/src/types.ts"]
 outputs = [".bundlecheck-core.ok"]
 
+# ── bundlecheck:commands-browser ──────────────────────────────────────────────
+[tasks."bundlecheck:commands-browser"]
+description = "no Node globals in commands-core browser entry chain (C1.V0)"
+depends = ["build"]
+run = """
+node -e "
+const fs=require('fs');
+const base='packages/commands-core/dist';
+const files=['browser.js','mem-fs.js','dispatch.js','result-handle.js','io.js','parse.js',
+  'commands/cat.js','commands/jq.js','commands/base64.js','commands/strings.js','commands/ls.js','commands/index.js'];
+let bad=false;
+for(const f of files){
+  const s=fs.readFileSync(base+'/'+f,'utf8');
+  if(/\\bBuffer\\b|node:|(?<![\\w])process(?![\\w])/.test(s)){console.error('Forbidden token in',f);bad=true;}
+}
+if(bad)process.exit(1);
+"
+echo ok > .bundlecheck-commands-browser.ok
+"""
+sources = ["packages/commands-core/src/browser.ts", "packages/commands-core/src/mem-fs.ts", "packages/commands-core/src/commands/**/*.ts"]
+outputs = [".bundlecheck-commands-browser.ok"]
+
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core"
-depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck", "bundlecheck:core"]
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser"
+depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck", "bundlecheck:core", "bundlecheck:commands-browser"]
 run = "echo VERIFY_FAST_OK"
 
 # ── test:conformance ─────────────────────────────────────────────────────────

@@ -1,27 +1,10 @@
-import { notFound } from "@bashkuna/core";
-import type { CommandHandle, ExecOpts, ExecResult, SandboxEvent } from "@bashkuna/core";
+import type { CommandHandle, ExecOpts, ExecResult } from "@bashkuna/core";
 import { registerBuiltins } from "./commands/index.js";
+import { dispatchScript } from "./dispatch.js";
 import { nodeFsContext } from "./fs-node.js";
 import { parseShell } from "./parse.js";
-import type { BashCommand, BashCommandContext, BashConfig, FsContext } from "./types.js";
-
-/** Wrap a completed ExecResult into a CommandHandle (non-streaming). */
-function resultToHandle(result: ExecResult): CommandHandle {
-  const events: SandboxEvent[] = [
-    ...(result.stdout ? [{ type: "stdout" as const, chunk: result.stdout }] : []),
-    ...(result.stderr ? [{ type: "stderr" as const, chunk: result.stderr }] : []),
-    { type: "exit" as const, exitCode: result.exitCode },
-  ];
-  return {
-    async *logs() {
-      yield* events;
-    },
-    wait: () => Promise.resolve({ exitCode: result.exitCode }),
-    kill: () => Promise.resolve(),
-    stdout: () => Promise.resolve(result.stdout),
-    stderr: () => Promise.resolve(result.stderr),
-  };
-}
+import { resultToHandle } from "./result-handle.js";
+import type { BashCommand, BashConfig, FsContext } from "./types.js";
 
 /**
  * Bash: pure-TS command runtime with optional OS fallthrough.
@@ -49,7 +32,9 @@ export class Bash {
   }
 
   async exec(script: string, opts?: ExecOpts): Promise<ExecResult> {
-    return this._dispatch(script, 0, opts);
+    const runner = this.fallRunner;
+    const fallback = runner ? (s: string, o?: ExecOpts) => runner.exec(s, o) : undefined;
+    return dispatchScript(script, 0, opts, this.cmds, this._fs, this._cwd, fallback);
   }
 
   async spawn(script: string, opts?: ExecOpts): Promise<CommandHandle> {
@@ -59,34 +44,12 @@ export class Bash {
     if (cmd && !this.cmds.has(cmd) && this.fallRunner) {
       return this.fallRunner.spawn(script, opts);
     }
-    const result = await this.exec(script, opts);
-    return resultToHandle(result);
+    return resultToHandle(await this.exec(script, opts));
   }
 
   private async _dispatch(script: string, depth: number, opts?: ExecOpts): Promise<ExecResult> {
-    const tokens = parseShell(script);
-    const [cmd, ...args] = tokens;
-    if (!cmd) return { stdout: "", stderr: "", exitCode: 0 };
-
-    const handler = this.cmds.get(cmd);
-    if (handler) {
-      const ctx: BashCommandContext = {
-        exec: (s) => this._dispatch(s, depth + 1, opts),
-        depth,
-        fs: this._fs,
-        args,
-        stdin: "",
-        cwd: opts?.cwd ?? this._cwd,
-      };
-      return handler(ctx);
-    }
-
-    // Recursion guard: depth > 0 returns notFound without invoking fallthrough.
-    if (depth > 0) return notFound(cmd);
-
-    // Top-level fallthrough to OS runner if configured.
-    if (this.fallRunner) return this.fallRunner.exec(script, opts);
-
-    return notFound(cmd);
+    const runner = this.fallRunner;
+    const fallback = runner ? (s: string, o?: ExecOpts) => runner.exec(s, o) : undefined;
+    return dispatchScript(script, depth, opts, this.cmds, this._fs, this._cwd, fallback);
   }
 }
