@@ -116,6 +116,8 @@ graph TD
 | `import { VercelSandboxCompat } from "@bashkuna/core"` | `import { VercelSandboxCompat } from "@bashkuna/core/adapters/vercel-sandbox"` | Removed next release |
 | `import { Sandbox } from "@bashkuna/core"` | `import type { Sandbox } from "@bashkuna/core"` | Interface only; no runtime value |
 | `import { LocalRunner } from "@bashkuna/sandbox-local"` | `import { LocalRunner } from "@bashkuna/core/adapters/local"` | sandbox-local is now a thin re-export |
+| `import { Bash } from "@bashkuna/commands-core"` | `import { Bash } from "@bashkuna/commands-core"` | Node runtime (node:fs); inject `fs` for custom FS |
+| `import { Bash } from "...browser"` | `import { BrowserBash } from "@bashkuna/commands-core/browser"` | Browser runtime: mem-fs, no node: imports |
 
 **Deprecation window:** root `VercelSandboxCompat` re-export removed in N+1 release. Migrate before next major.
 
@@ -134,6 +136,12 @@ graph TD
 |---|---|---|---|
 | **C0** | T0..T5 | ✅ DONE | Contract split, LocalRunner, VercelSandboxCompat, dispatcher, conformance |
 | **C0.T6** | README + ADR | ✅ DONE | This file; packages/core/README.md |
-| **C1.P0** | commands-core runtime | 🚧 IN PROGRESS | Bash class, cat/jq/base64/strings/ls |
+| **C1.P0** | commands-core runtime | ✅ DONE | Bash class + cat/jq/base64/strings/ls registered |
+| **C1.T0** | Browser detox | ✅ DONE | commands-core/browser.ts facade; bundlecheck:commands-browser gate |
+| **C1.T1** | UTF-8 file-read boundary | ✅ DONE | io.ts readInputFilesText/Bytes; cat+jq use text helper |
+| **C1.T2** | base64 UTF-8 semantics | ✅ DONE | btoa/atob+TextEncoder/TextDecoder; Korean/CJK roundtrip |
+| **C1.T3** | strings Unicode-aware | ✅ DONE | TextDecoder+`\p{L}\p{N}\p{P}\p{S}\p{Zs}`/gu regex |
+| **C1.T4** | ls -F parity | ✅ DONE | suffix fn + -d mode (ST.C1.06, ST1.18) |
+| **C2.T0** | Hardening + release | ✅ DONE | Stamp audit; migration notes; compounding spec loop |
 
 *Generated from `00-learnings.sqlite` and `02-htn.sqlite`.*

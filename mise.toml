@@ -143,7 +143,12 @@ outputs = [".bundlecheck-commands-browser.ok"]
 [tasks."verify:fast"]
 description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser"
 depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck", "bundlecheck:core", "bundlecheck:commands-browser"]
-run = "echo VERIFY_FAST_OK"
+run = """
+echo VERIFY_FAST_OK
+echo ok > .verify-fast.ok
+"""
+sources = [".fmt.ok", ".lint.ok", ".type.ok", ".test-unit.ok", ".api-surface.ok", ".bundlecheck.ok", ".bundlecheck-core.ok", ".bundlecheck-commands-browser.ok"]
+outputs = [".verify-fast.ok"]
 
 # ── test:conformance ─────────────────────────────────────────────────────────
 [tasks."test:conformance"]
@@ -193,7 +198,12 @@ outputs = [".bench.ok"]
 [tasks.verify]
 description = "full verify: fast→conformance→browser→docker→bench"
 depends = ["verify:fast", "test:conformance", "test:browser", "test:docker", "bench"]
-run = "echo ALL_GREEN"
+run = """
+echo ALL_GREEN
+echo ok > .verify.ok
+"""
+sources = [".verify-fast.ok", ".test-conformance.ok", ".test-browser.ok", ".test-docker.ok", ".bench.ok"]
+outputs = [".verify.ok"]
 
 # ── dev ──────────────────────────────────────────────────────────────────────
 [tasks."dev:sandboxd"]

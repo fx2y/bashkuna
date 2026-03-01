@@ -46,10 +46,4 @@ export class Bash {
     }
     return resultToHandle(await this.exec(script, opts));
   }
-
-  private async _dispatch(script: string, depth: number, opts?: ExecOpts): Promise<ExecResult> {
-    const runner = this.fallRunner;
-    const fallback = runner ? (s: string, o?: ExecOpts) => runner.exec(s, o) : undefined;
-    return dispatchScript(script, depth, opts, this.cmds, this._fs, this._cwd, fallback);
-  }
 }

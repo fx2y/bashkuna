@@ -1,12 +1,12 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Bash } from "./bash.js";
 import { nodeFsContext } from "./fs-node.js";
+import { readInputFilesBytes, readInputFilesText } from "./io.js";
 import { parseShell } from "./parse.js";
-import { readInputFilesText, readInputFilesBytes } from "./io.js";
-import type { FsContext, FileStat } from "./types.js";
+import type { FileStat, FsContext } from "./types.js";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -191,6 +191,14 @@ describe("Bash: strings", () => {
     expect(r.stdout).toContain("안녕하세요");
   });
 
+  it("emoji+CJK mix extraction (C1.T3.1 done_when)", async () => {
+    // 🎉🎊🎈🎁 = 4 emoji (each \p{So}); 中文测试 = 4 CJK chars (\p{L})
+    const bash = new Bash({ fs: memFs({ "/mix.txt": "🎉🎊🎈🎁 中文测试" }), cwd: "/" });
+    const r = await bash.exec("strings /mix.txt");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("中文测试");
+  });
+
   it("-n flag sets minimum length", async () => {
     const bash = new Bash({ fs: memFs({ "/b.bin": "ABCDE\x00XY" }), cwd: "/" });
     const r = await bash.exec("strings -n 6 /b.bin");
@@ -229,6 +237,71 @@ describe("Bash: ls", () => {
     const bash = new Bash({ fs: memFs({}), cwd: "/" });
     const r = await bash.exec("ls /nonexistent");
     expect(r.exitCode).toBe(1);
+  });
+
+  it("-F appends @ suffix for symlinks (ST.C1.06)", async () => {
+    // Custom FsContext to return a symlink entry
+    const fs: FsContext = {
+      readFile: async () => {
+        throw new Error("ENOENT");
+      },
+      readFileBuffer: async () => {
+        throw new Error("ENOENT");
+      },
+      stat: async (p) => {
+        if (p === "/dir") return { isDirectory: true, isSymbolicLink: false, mode: 0o755 };
+        if (p === "/dir/link") return { isDirectory: false, isSymbolicLink: true, mode: 0o644 };
+        throw new Error(`ENOENT: ${p}`);
+      },
+      readdir: async () => ["link"],
+    };
+    const bash = new Bash({ fs, cwd: "/" });
+    const r = await bash.exec("ls -F /dir");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("link@");
+  });
+
+  it("-F appends * suffix for executable files (ST.C1.06)", async () => {
+    const fs: FsContext = {
+      readFile: async () => {
+        throw new Error("ENOENT");
+      },
+      readFileBuffer: async () => {
+        throw new Error("ENOENT");
+      },
+      stat: async (p) => {
+        if (p === "/dir") return { isDirectory: true, isSymbolicLink: false, mode: 0o755 };
+        if (p === "/dir/run.sh") return { isDirectory: false, isSymbolicLink: false, mode: 0o755 };
+        throw new Error(`ENOENT: ${p}`);
+      },
+      readdir: async () => ["run.sh"],
+    };
+    const bash = new Bash({ fs, cwd: "/" });
+    const r = await bash.exec("ls -F /dir");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("run.sh*");
+  });
+
+  it("-d lists target path itself, not contents (ST1.18)", async () => {
+    const bash = new Bash({
+      fs: memFs({ "/root/file.txt": "x" }, ["/root"]),
+      cwd: "/",
+    });
+    const r = await bash.exec("ls -d /root");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe("/root");
+    expect(r.stdout).not.toContain("file.txt");
+  });
+
+  it("-Fd lists target path with suffix (ST1.18)", async () => {
+    const bash = new Bash({
+      fs: memFs({ "/root/file.txt": "x" }, ["/root"]),
+      cwd: "/",
+    });
+    const r = await bash.exec("ls -Fd /root");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe("/root/");
+    expect(r.stdout).not.toContain("file.txt");
   });
 });
 

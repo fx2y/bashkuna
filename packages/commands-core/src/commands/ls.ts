@@ -10,15 +10,24 @@ const suffix = (st: FileStat): string =>
 
 /**
  * ls: list directory entries.
- * Flags: -F classify (append / @ *), -1 one-per-line (default), -a include dot files.
+ * Flags: -F classify (append / @ *), -1 one-per-line (default), -a include dot files,
+ *        -d list target itself (not contents). ST.C1.06, ST1.18.
  */
 export const lsCommand: BashCommand = async (ctx) => {
-  const classify = ctx.args.some((a) => a.includes("F"));
-  const showHidden = ctx.args.some((a) => a.includes("a"));
-  const dirs = ctx.args.filter((a) => !a.startsWith("-"));
-  const target = dirs[0] ?? ctx.cwd;
+  const flags = ctx.args.filter((a) => a.startsWith("-")).join("");
+  const classify = flags.includes("F");
+  const showHidden = flags.includes("a");
+  const dirOnly = flags.includes("d");
+  const positional = ctx.args.filter((a) => !a.startsWith("-"));
+  const target = positional[0] ?? ctx.cwd;
 
   try {
+    if (dirOnly) {
+      // -d: stat target itself, do not list contents (ST1.18)
+      const st = await ctx.fs.stat(target);
+      return ok(classify ? `${target}${suffix(st)}\n` : `${target}\n`);
+    }
+
     const entries = await ctx.fs.readdir(target);
     const visible = showHidden ? entries : entries.filter((e) => !e.startsWith("."));
 
