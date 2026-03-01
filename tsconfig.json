@@ -10,13 +10,18 @@
     "skipLibCheck": true,
     "paths": {
       "@bashkuna/core": ["./packages/core/src/index.ts"],
+      "@bashkuna/core/core": ["./packages/core/src/core.ts"],
       "@bashkuna/core/browser": ["./packages/core/src/browser.ts"],
+      "@bashkuna/core/adapters/local": ["./packages/core/src/adapters/local.ts"],
+      "@bashkuna/core/adapters/vercel-sandbox": ["./packages/core/src/adapters/vercel-sandbox.ts"],
+      "@bashkuna/core/adapters/browser": ["./packages/core/src/adapters/browser.ts"],
       "@bashkuna/sandbox-local": ["./packages/sandbox-local/src/index.ts"],
       "@bashkuna/sandbox-docker": ["./packages/sandbox-docker/src/index.ts"],
       "@bashkuna/sandbox-remote": ["./packages/sandbox-remote/src/index.ts"],
       "@bashkuna/sandboxd": ["./packages/sandboxd/src/index.ts"],
       "@bashkuna/commands-wasm": ["./packages/commands-wasm/src/index.ts"],
-      "@bashkuna/commands-core": ["./packages/commands-core/src/index.ts"]
+      "@bashkuna/commands-core": ["./packages/commands-core/src/index.ts"],
+      "@bashkuna/commands-core/browser": ["./packages/commands-core/src/browser.ts"]
     }
   }
 }

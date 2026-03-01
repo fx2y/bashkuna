@@ -4,7 +4,7 @@ paths: ["packages/**/*"]
 # ARCHITECTURE & DOMAIN RULES
 
 - **Dependency Diet:** Zero runtime dependencies for core logic. Rely on Node built-ins (e.g., `node:child_process` for LocalProvider).
-- **Provider API:** All providers implement identical interfaces defined by `conformance-testkit`. Stubs (Docker, Remote) must satisfy types until fully implemented.
+- **Provider API:** All providers implement identical interfaces defined by `conformance-testkit`; required CI providers must satisfy full lifecycle/run/stream behavior.
 - **Environment Isolation:** Browser-safe types in `browser.ts`. Node-specifics heavily isolated.
 - **State Management:** Immutable, finite state machines. No deeply nested mutable state. Prefer discriminated unions.
 - **Error Handling:** Return algebraic error types. Throw ONLY for unrecoverable developer invariant breaches.
@@ -16,4 +16,5 @@ paths: ["packages/**/*"]
 - **Test Isolation:** Use in-memory `FsContext` (memFs helper) for isolated unit tests without real FS. Enables parallel vitest threads and browser-safe smoke tests.
 - **Encoding Boundary:** All text commands use `readInputFilesText` (UTF-8 via TextDecoder). Binary commands use `readFileBuffer`. Never charCodeAt for multibyte.
 - **base64 impl:** Use `btoa`/`atob` + `TextEncoder`/`TextDecoder` exclusively. `Buffer` removed for browser compat. Available in Node 16+ and all browsers.
+- **Docker Path:** `DockerProvider` must execute through `sandboxd` HTTP endpoints (create/run/extend/stop), not local stub throw paths.
 - **Compounding Loop:** Any bug/regression fix MUST add a `.codex/rules/*` invariant + failing→passing CI test in same diff. No undocumented fixes.

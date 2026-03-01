@@ -14,7 +14,8 @@
     "test:unit": "vitest run"
   },
   "dependencies": {
-    "@bashkuna/core": "workspace:*"
+    "@bashkuna/core": "workspace:*",
+    "@bashkuna/sandbox-remote": "workspace:*"
   },
   "devDependencies": {
     "typescript": "*",

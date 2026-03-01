@@ -17,7 +17,14 @@ export async function dispatchScript(
   cwd: string,
   fallback?: (script: string, opts?: ExecOpts) => Promise<ExecResult>,
 ): Promise<ExecResult> {
-  const tokens = parseShell(script);
+  let tokens: string[];
+  try {
+    tokens = parseShell(script);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return { stdout: "", stderr: `${message}\n`, exitCode: 2 };
+  }
+
   const [cmd, ...args] = tokens;
   if (!cmd) return { stdout: "", stderr: "", exitCode: 0 };
 

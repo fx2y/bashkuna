@@ -5,6 +5,7 @@ paths: ["tsconfig*.json", "packages/**/*.ts", "packages/**/*.tsx"]
 
 - **Module Strategy:** ESM + NodeNext. Every relative import MUST append `.js`.
 - **Dev Resolution:** Use `paths` mapping to `src/` (not project refs). Enables zero-build dev/test loops via vitest.
+- **Subpath Coverage:** Root `tsconfig.json` must map actively imported workspace subpaths (e.g. `@bashkuna/core/adapters/*`, `@bashkuna/commands-core/browser`) to `src/*` to avoid dist-coupled typecheck/test flows.
 - **Build Override:** `tsconfig.build.json` MUST force `paths: {}` to nullify dev aliases, targeting `dist/`.
 - **Concurrency:** Prefer append-only event buffers + index-based readers (not `queue.shift()`). Enables concurrent `logs()` + `stdout()`/`stderr()` without re-iteration.
 - **Type Safety:** Suppress `noNonNullAssertion` only when mathematically proven via explicit guard blocks.

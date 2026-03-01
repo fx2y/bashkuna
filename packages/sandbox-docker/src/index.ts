@@ -1,25 +1,10 @@
-// DockerProvider: runs commands inside a Docker container sandbox.
-// Stub – full impl requires docker socket; Docker integration tested via test:docker.
-import type { CommandHandle, Sandbox, SandboxEvent, SandboxProvider } from "@bashkuna/core";
+import type { SandboxProvider } from "@bashkuna/core";
+import { RemoteProvider } from "@bashkuna/sandbox-remote";
 
-class DockerSandbox implements Sandbox {
-  constructor(private readonly containerId: string) {}
-
-  async runCommand(_cmd: string, _args: string[] = []): Promise<CommandHandle> {
-    throw new Error("DockerProvider: not yet implemented for test:docker env");
-  }
-
-  async extendTimeout(_ms: number): Promise<void> {}
-
-  async stop(): Promise<void> {
-    // docker rm -f this.containerId
-  }
-}
-
+/**
+ * DockerProvider delegates to sandboxd over HTTP.
+ * docker-compose brings up sandboxd; this provider only owns transport wiring.
+ */
 export const DockerProvider: SandboxProvider = {
-  async create() {
-    // docker run -d bashkuna-sandbox-image
-    const containerId = "stub-container-id";
-    return new DockerSandbox(containerId);
-  },
+  create: () => RemoteProvider.create(),
 };

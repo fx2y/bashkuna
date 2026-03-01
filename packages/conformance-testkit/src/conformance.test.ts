@@ -8,19 +8,31 @@ import { DockerProvider } from "@bashkuna/sandbox-docker";
  * Runs full defineConformanceSuite against the selected provider.
  * Also runs against VercelSandboxCompat (compat adapter over LocalRunner).
  */
-import { defineConformanceSuite, defineRunnerParitySuite } from "./suite.js";
+import {
+  defineConformanceSuite,
+  defineRunnerParitySuite,
+  type ProviderCapability,
+} from "./suite.js";
 
 const providerKey = (process.env.PROVIDER ?? "local") as "local" | "docker";
 
-const providers: Record<"local" | "docker", SandboxProvider> = {
-  local: LocalProvider,
-  docker: DockerProvider,
+const providerMatrix: Record<
+  "local" | "docker",
+  { provider: SandboxProvider; capability: ProviderCapability }
+> = {
+  local: { provider: LocalProvider, capability: "full" },
+  docker: { provider: DockerProvider, capability: "full" },
 };
 
-const provider = providers[providerKey];
-if (!provider) throw new Error(`Unknown PROVIDER: ${providerKey}`);
+const selected = providerMatrix[providerKey];
+if (!selected) throw new Error(`Unknown PROVIDER: ${providerKey}`);
+if (selected.capability !== "full") {
+  throw new Error(
+    `PROVIDER=${providerKey} capability=${selected.capability}; set full capability or do not use this provider in required conformance.`,
+  );
+}
 
-defineConformanceSuite(provider, providerKey);
+defineConformanceSuite(selected.provider, providerKey, selected.capability);
 
 // ── VercelSandboxCompat parity (C0.T3.1) ──────────────────────────────────
 // Verifies compat adapter maintains full behavioral parity with LocalProvider.

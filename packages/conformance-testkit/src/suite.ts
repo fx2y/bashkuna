@@ -1,13 +1,26 @@
 import type { Runner, SandboxEvent, SandboxProvider } from "@bashkuna/core";
 import { describe, expect, it } from "vitest";
 
+export type ProviderCapability = "full" | "stub" | "skip";
+
 /**
  * Defines the full conformance suite against a SandboxProvider.
  * Run this function inside a vitest describe block.
  * Covers: lifecycle, log-streaming, encoding, Vercel-compat adapter smoke,
  *         behavior matrix (no-op semantics, runCommand stdout(), stop idempotent).
  */
-export function defineConformanceSuite(provider: SandboxProvider, label: string): void {
+export function defineConformanceSuite(
+  provider: SandboxProvider,
+  label: string,
+  capability: ProviderCapability = "full",
+): void {
+  if (capability !== "full") {
+    describe(`conformance [${label}]`, () => {
+      it.skip(`provider capability=${capability}; full conformance not required`, () => {});
+    });
+    return;
+  }
+
   describe(`conformance [${label}]`, () => {
     // ── lifecycle ──────────────────────────────────────────────────────────
     it("lifecycle: create→runCommand→extendTimeout→stop (no throw)", async () => {

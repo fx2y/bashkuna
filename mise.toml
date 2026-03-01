@@ -28,8 +28,14 @@ run = """
 pnpm -r build
 echo ok > .build.ok
 """
-sources = ["packages/**/src/**/*.ts", "packages/**/tsconfig*.json"]
-outputs = [".build.ok"]
+sources = [
+  "packages/**/src/**/*.ts",
+  "packages/**/tsconfig*.json",
+  "packages/*/package.json",
+  "tsconfig.json",
+  "pnpm-lock.yaml",
+]
+outputs = [".build.ok", "packages/*/dist/**/*.js", "packages/*/dist/**/*.d.ts"]
 
 [tasks."build:studio"]
 description = "build studio"
@@ -38,8 +44,8 @@ run = """
 pnpm -C packages/studio build
 echo ok > .build-studio.ok
 """
-sources = ["packages/studio/src/**/*", "packages/studio/tsconfig*.json"]
-outputs = [".build-studio.ok"]
+sources = ["packages/studio/src/**/*", "packages/studio/tsconfig*.json", "packages/studio/package.json"]
+outputs = [".build-studio.ok", "packages/studio/dist/**/*.js"]
 
 # ── fmt ──────────────────────────────────────────────────────────────────────
 [tasks.fmt]
@@ -70,7 +76,12 @@ run = """
 pnpm -r typecheck
 echo ok > .type.ok
 """
-sources = ["packages/**/src/**/*.ts", "packages/**/tsconfig*.json", "tsconfig.json"]
+sources = [
+  "packages/**/src/**/*.ts",
+  "packages/**/tsconfig*.json",
+  "packages/*/package.json",
+  "tsconfig.json",
+]
 outputs = [".type.ok"]
 
 # ── test:unit ────────────────────────────────────────────────────────────────
@@ -139,15 +150,63 @@ echo ok > .bundlecheck-commands-browser.ok
 sources = ["packages/commands-core/src/browser.ts", "packages/commands-core/src/mem-fs.ts", "packages/commands-core/src/commands/**/*.ts"]
 outputs = [".bundlecheck-commands-browser.ok"]
 
+# ── policy:scripts ───────────────────────────────────────────────────────────
+[tasks."policy:scripts"]
+description = "policy gate: root scripts are mise proxies; workspace scripts are leaf commands"
+run = """
+node -e "
+const fs=require('fs');
+const root=JSON.parse(fs.readFileSync('package.json','utf8'));
+for(const [name,cmd] of Object.entries(root.scripts??{})){
+  if(!/^mise run [a-z0-9:_-]+$/i.test(cmd)){
+    throw new Error('root script '+name+' must proxy mise run <task>: '+cmd);
+  }
+}
+for(const dir of fs.readdirSync('packages')){
+  const p='packages/'+dir+'/package.json';
+  if(!fs.existsSync(p)) continue;
+  const pkg=JSON.parse(fs.readFileSync(p,'utf8'));
+  for(const [name,cmd] of Object.entries(pkg.scripts??{})){
+    if(/&&|\\|\\||;|\\bnpm\\s+run\\b|\\bpnpm\\s+run\\b/.test(cmd)){
+      throw new Error(p+' script '+name+' must be a single leaf command: '+cmd);
+    }
+  }
+}
+"
+echo ok > .policy-scripts.ok
+"""
+sources = ["package.json", "packages/*/package.json", ".codex/rules/mise.md", "AGENTS.md"]
+outputs = [".policy-scripts.ok"]
+
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
 description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser"
-depends = ["fmt", "lint", "type", "test:unit", "api-surface", "bundlecheck", "bundlecheck:core", "bundlecheck:commands-browser"]
+depends = [
+  "fmt",
+  "lint",
+  "type",
+  "test:unit",
+  "api-surface",
+  "bundlecheck",
+  "bundlecheck:core",
+  "bundlecheck:commands-browser",
+  "policy:scripts",
+]
 run = """
 echo VERIFY_FAST_OK
 echo ok > .verify-fast.ok
 """
-sources = [".fmt.ok", ".lint.ok", ".type.ok", ".test-unit.ok", ".api-surface.ok", ".bundlecheck.ok", ".bundlecheck-core.ok", ".bundlecheck-commands-browser.ok"]
+sources = [
+  ".fmt.ok",
+  ".lint.ok",
+  ".type.ok",
+  ".test-unit.ok",
+  ".api-surface.ok",
+  ".bundlecheck.ok",
+  ".bundlecheck-core.ok",
+  ".bundlecheck-commands-browser.ok",
+  ".policy-scripts.ok",
+]
 outputs = [".verify-fast.ok"]
 
 # ── test:conformance ─────────────────────────────────────────────────────────
@@ -158,7 +217,12 @@ run = """
 PROVIDER=local pnpm -C packages/conformance-testkit test
 echo ok > .test-conformance.ok
 """
-sources = ["packages/conformance-testkit/src/**/*.ts", "packages/*/src/**/*.ts"]
+sources = [
+  "packages/conformance-testkit/src/**/*.ts",
+  "packages/core/src/**/*.ts",
+  "packages/sandbox-local/src/**/*.ts",
+  "packages/conformance-testkit/package.json",
+]
 outputs = [".test-conformance.ok"]
 
 # ── test:browser ─────────────────────────────────────────────────────────────
@@ -166,11 +230,22 @@ outputs = [".test-conformance.ok"]
 description = "browser e2e (playwright)"
 depends = ["build:studio"]
 run = """
-pnpm -C packages/studio test:e2e
+PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright pnpm exec playwright install --with-deps chromium || PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright pnpm exec playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright pnpm -C packages/studio test:e2e
 echo ok > .test-browser.ok
 """
-sources = ["packages/studio/tests/**/*.ts", "packages/studio/dist/**/*"]
-outputs = [".test-browser.ok"]
+sources = [
+  "packages/studio/tests/**/*.ts",
+  "packages/studio/src/**/*.ts",
+  "packages/studio/playwright.config.ts",
+  "packages/studio/package.json",
+  "packages/studio/dist/**/*",
+]
+outputs = [
+  ".test-browser.ok",
+  ".cache/ms-playwright/**/chrome-headless-shell",
+  ".cache/ms-playwright/**/chrome",
+]
 
 # ── test:docker ──────────────────────────────────────────────────────────────
 [tasks."test:docker"]
@@ -180,7 +255,14 @@ run = """
 PROVIDER=docker pnpm -C packages/conformance-testkit test
 echo ok > .test-docker.ok
 """
-sources = ["packages/conformance-testkit/src/**/*.ts"]
+sources = [
+  "packages/conformance-testkit/src/**/*.ts",
+  "packages/sandbox-docker/src/**/*.ts",
+  "packages/sandbox-remote/src/**/*.ts",
+  "packages/sandboxd/src/**/*.ts",
+  "docker-compose.yml",
+  "packages/sandboxd/Dockerfile",
+]
 outputs = [".test-docker.ok"]
 
 # ── bench ────────────────────────────────────────────────────────────────────
@@ -221,7 +303,38 @@ run = [{ tasks = ["dev:sandboxd", "dev:studio"] }]
 # ── docker ───────────────────────────────────────────────────────────────────
 [tasks."docker:up"]
 description = "docker compose up"
-run = "docker compose up -d"
+run = """
+docker compose up -d --build sandboxd
+container_id=$(docker compose ps -q sandboxd)
+if [ -z \"$container_id\" ]; then
+  echo 'sandboxd container not found after compose up'
+  exit 1
+fi
+for i in $(seq 1 30); do
+  state=$(docker inspect \"$container_id\" | node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync(0,'utf8'))[0];process.stdout.write(j.State.Status);")
+  case \"$state\" in
+    exited|dead)
+      echo \"sandboxd not running: $state\"
+      docker compose logs --no-color sandboxd || true
+      exit 1
+      ;;
+    running|created|restarting)
+      if node -e "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1));"; then
+        exit 0
+      fi
+      sleep 1
+      ;;
+    *)
+      echo \"sandboxd unexpected state: $state\"
+      docker compose logs --no-color sandboxd || true
+      exit 1
+      ;;
+  esac
+done
+echo 'sandboxd health check timed out'
+docker compose logs --no-color sandboxd || true
+exit 1
+"""
 
 [tasks."docker:down"]
 description = "docker compose down"

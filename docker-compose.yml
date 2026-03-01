@@ -1,7 +1,13 @@
 services:
   sandboxd:
-    build: ./packages/sandboxd
+    build:
+      context: .
+      dockerfile: packages/sandboxd/Dockerfile
     ports: ["8787:8787"]
-    volumes: ["./:/repo"]
     environment:
       NODE_ENV: production
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 20

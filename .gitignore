@@ -19,10 +19,16 @@ mise.*.local.toml
 .bench.ok
 .api-surface.ok
 .bundlecheck.ok
+.bundlecheck-core.ok
+.bundlecheck-commands-browser.ok
+.verify-fast.ok
+.verify.ok
+.policy-scripts.ok
 
 # playwright
 test-results/
 playwright-report/
+.cache/
 
 # env
 .env

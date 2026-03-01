@@ -103,4 +103,4 @@ const out = await handle.stdout(); // "hello\n"
 
 - Core barrel (`@bashkuna/core/core`) must never contain `node:*`, `process.`, `Buffer`, or adapter imports (enforced by CI bundlecheck).
 - `Sandbox` in the public API remains an **interface** only; adapters use unique class names.
-- `CommandHandle.stop/stdout/stderr` must be fully implemented by all adapters.
+- `CommandHandle.kill/stdout/stderr` must be fully implemented by all adapters.

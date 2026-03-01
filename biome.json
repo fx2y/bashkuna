@@ -23,6 +23,6 @@
     }
   },
   "files": {
-    "ignore": ["node_modules", "dist", "*.ok", "*.sqlite"]
+    "ignore": ["node_modules", "dist", ".cache", "*.ok", "*.sqlite"]
   }
 }

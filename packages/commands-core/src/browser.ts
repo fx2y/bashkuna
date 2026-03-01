@@ -46,7 +46,12 @@ export class Bash {
   }
 
   async spawn(script: string, opts?: ExecOpts): Promise<CommandHandle> {
-    const [cmd] = parseShell(script);
+    let cmd: string | undefined;
+    try {
+      [cmd] = parseShell(script);
+    } catch {
+      return resultToHandle(await this.exec(script, opts));
+    }
     if (!cmd || this.cmds.has(cmd)) {
       return resultToHandle(await this.exec(script, opts));
     }

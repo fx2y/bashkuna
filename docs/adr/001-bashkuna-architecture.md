@@ -11,7 +11,7 @@ Total ban on `dotenv` & `npm` scripts orchestration. Single unified entrypoint f
 
 ## 2. Hard Constraints & Mandates
 - **Single Entrypoint:** `mise run verify` EXCLUSIVELY. No ad-hoc bash scripts.
-- **Task Orch (`mise`):** `package.json` scripts strictly proxy `mise run <task>`.
+- **Task Orch (`mise`):** root `package.json` scripts proxy `mise run <task>`; workspace package scripts stay leaf commands only.
 - **Caching (`.stamp`):** EVERY task MUST declare `sources` + `outputs`. Use `.stamp` files (`.fmt.ok`) for tasks lacking natural output files. `mise` skips if `outputs` > `sources`.
 - **Secrets (`fnox`):** NO `.env`. Secrets via `fnox` plugin ONLY. Graceful fallback in CI via `MISE_ENV=ci`.
 - **Testing (`conformance`):** Strict conformance gate BEFORE merge. Stubs use `passWithNoTests:true`.
@@ -117,7 +117,7 @@ graph TD
 | `import { Sandbox } from "@bashkuna/core"` | `import type { Sandbox } from "@bashkuna/core"` | Interface only; no runtime value |
 | `import { LocalRunner } from "@bashkuna/sandbox-local"` | `import { LocalRunner } from "@bashkuna/core/adapters/local"` | sandbox-local is now a thin re-export |
 | `import { Bash } from "@bashkuna/commands-core"` | `import { Bash } from "@bashkuna/commands-core"` | Node runtime (node:fs); inject `fs` for custom FS |
-| `import { Bash } from "...browser"` | `import { BrowserBash } from "@bashkuna/commands-core/browser"` | Browser runtime: mem-fs, no node: imports |
+| `import { Bash } from "...browser"` | `import { Bash } from "@bashkuna/commands-core/browser"` | Browser runtime: mem-fs, no node: imports |
 
 **Deprecation window:** root `VercelSandboxCompat` re-export removed in N+1 release. Migrate before next major.
 

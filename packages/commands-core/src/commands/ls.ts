@@ -7,6 +7,8 @@ const err = (stderr: string, exitCode = 1): ExecResult => ({ stdout: "", stderr,
 /** Return the -F classify suffix for a stat result. (ST.C1.06) */
 const suffix = (st: FileStat): string =>
   st.isDirectory ? "/" : st.isSymbolicLink ? "@" : st.mode & 0o111 ? "*" : "";
+const formatTarget = (target: string, st: FileStat, classify: boolean): string =>
+  classify ? `${target}${suffix(st)}\n` : `${target}\n`;
 
 /**
  * ls: list directory entries.
@@ -22,10 +24,11 @@ export const lsCommand: BashCommand = async (ctx) => {
   const target = positional[0] ?? ctx.cwd;
 
   try {
-    if (dirOnly) {
-      // -d: stat target itself, do not list contents (ST1.18)
-      const st = await ctx.fs.stat(target);
-      return ok(classify ? `${target}${suffix(st)}\n` : `${target}\n`);
+    const targetStat = await ctx.fs.stat(target);
+
+    if (dirOnly || !targetStat.isDirectory) {
+      // -d OR file-like target: stat target itself, do not list contents.
+      return ok(formatTarget(target, targetStat, classify));
     }
 
     const entries = await ctx.fs.readdir(target);

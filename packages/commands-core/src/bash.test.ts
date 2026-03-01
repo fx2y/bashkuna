@@ -26,6 +26,11 @@ function memFs(files: Record<string, string>, dirs: string[] = []): FsContext {
     stat: async (p): Promise<FileStat> => {
       if (dirs.includes(p)) return { isDirectory: true, isSymbolicLink: false, mode: 0o755 };
       if (files[p] !== undefined) return { isDirectory: false, isSymbolicLink: false, mode: 0o644 };
+      const prefix = p.endsWith("/") ? p : `${p}/`;
+      const inferredDir =
+        Object.keys(files).some((k) => k.startsWith(prefix)) ||
+        dirs.some((d) => d !== p && d.startsWith(prefix));
+      if (inferredDir) return { isDirectory: true, isSymbolicLink: false, mode: 0o755 };
       throw new Error(`ENOENT: ${p}`);
     },
     readdir: async (p) => {
@@ -60,6 +65,19 @@ describe("parseShell", () => {
   });
   it("empty string returns empty array", () => {
     expect(parseShell("")).toEqual([]);
+  });
+  it("supports backslash escapes outside quotes", () => {
+    expect(parseShell("echo hello\\ world")).toEqual(["echo", "hello world"]);
+    expect(parseShell("echo one\\\\two")).toEqual(["echo", "one\\two"]);
+  });
+  it("supports escaped quotes in double-quoted strings", () => {
+    expect(parseShell('echo "a\\"b"')).toEqual(["echo", 'a"b']);
+  });
+  it("rejects unclosed quotes deterministically", () => {
+    expect(() => parseShell("echo 'oops")).toThrow(/unclosed quote/);
+  });
+  it("rejects trailing escape deterministically", () => {
+    expect(() => parseShell("echo hi\\")).toThrow(/trailing escape/);
   });
 });
 
@@ -239,6 +257,35 @@ describe("Bash: ls", () => {
     expect(r.exitCode).toBe(1);
   });
 
+  it("lists file operand directly (no readdir on file target)", async () => {
+    const bash = new Bash({ fs: memFs({ "/root/file.txt": "x" }, ["/root"]), cwd: "/" });
+    const r = await bash.exec("ls /root/file.txt");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe("/root/file.txt");
+  });
+
+  it("-F appends suffix for file operand", async () => {
+    const fs: FsContext = {
+      readFile: async () => {
+        throw new Error("ENOENT");
+      },
+      readFileBuffer: async () => {
+        throw new Error("ENOENT");
+      },
+      stat: async (p) => {
+        if (p === "/bin/run") return { isDirectory: false, isSymbolicLink: false, mode: 0o755 };
+        throw new Error(`ENOENT: ${p}`);
+      },
+      readdir: async () => {
+        throw new Error("ENOTDIR");
+      },
+    };
+    const bash = new Bash({ fs, cwd: "/" });
+    const r = await bash.exec("ls -F /bin/run");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe("/bin/run*");
+  });
+
   it("-F appends @ suffix for symlinks (ST.C1.06)", async () => {
     // Custom FsContext to return a symlink entry
     const fs: FsContext = {
@@ -319,6 +366,13 @@ describe("Bash: dispatcher", () => {
     bash.reg.set("greet", async () => ({ stdout: "hi\n", stderr: "", exitCode: 0 }));
     const r = await bash.exec("greet");
     expect(r.stdout).toBe("hi\n");
+  });
+
+  it("returns parse error for unclosed quotes", async () => {
+    const bash = new Bash({ fs: memFs({}), cwd: "/" });
+    const r = await bash.exec("echo 'oops");
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain("parse error");
   });
 
   it("spawn wraps result into CommandHandle for registered commands", async () => {

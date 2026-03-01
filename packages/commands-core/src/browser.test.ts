@@ -3,7 +3,7 @@
  * any node-only globals (process, Buffer, node:*). (C1.T5.2, ST.C1.10)
  */
 import { describe, expect, it } from "vitest";
-import { Bash, memFsContext } from "@bashkuna/commands-core/browser";
+import { Bash, memFsContext } from "./browser.js";
 
 // ── BrowserBash: basic runtime ────────────────────────────────────────────────
 describe("BrowserBash: smoke", () => {

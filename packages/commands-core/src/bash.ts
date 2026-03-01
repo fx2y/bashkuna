@@ -38,7 +38,12 @@ export class Bash {
   }
 
   async spawn(script: string, opts?: ExecOpts): Promise<CommandHandle> {
-    const tokens = parseShell(script);
+    let tokens: string[];
+    try {
+      tokens = parseShell(script);
+    } catch {
+      return resultToHandle(await this.exec(script, opts));
+    }
     const [cmd] = tokens;
     // If not a registered command and runner is available, use runner's spawn for real streaming.
     if (cmd && !this.cmds.has(cmd) && this.fallRunner) {
