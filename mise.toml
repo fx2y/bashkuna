@@ -218,6 +218,22 @@ echo ok > .policy-scripts.ok
 sources = ["package.json", "packages/*/package.json", ".codex/rules/mise.md", "AGENTS.md"]
 outputs = [".policy-scripts.ok"]
 
+# ── policy:playwright-install ────────────────────────────────────────────────
+[tasks."policy:playwright-install"]
+description = "policy gate: browser bootstrap uses tested playwright install helper (C2.R2)"
+run = """
+node --test ./mise-tasks/playwright-install.test.mjs
+echo ok > .policy-playwright-install.ok
+"""
+sources = [
+  "mise.toml",
+  "mise-tasks/playwright-install.mjs",
+  "mise-tasks/playwright-install.test.mjs",
+  ".codex/rules/mise.md",
+  "AGENTS.md",
+]
+outputs = [".policy-playwright-install.ok"]
+
 # ── test:c2 ─────────────────────────────────────────────────────────────────
 [tasks."test:c2"]
 description = "C2 contract tests: help JSON, load-count gate, perf smoke (C2.E5, ST.C2.17)"
@@ -254,7 +270,7 @@ outputs = [".test-c3.ok"]
 
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs+test:c2+test:c3"
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs+policy:playwright-install+test:c2+test:c3"
 depends = [
   "fmt",
   "lint",
@@ -266,6 +282,7 @@ depends = [
   "bundlecheck:commands-browser",
   "policy:scripts",
   "policy:packs",
+  "policy:playwright-install",
   "test:c2",
   "test:c3",
 ]
@@ -284,6 +301,7 @@ sources = [
   ".bundlecheck-commands-browser.ok",
   ".policy-scripts.ok",
   ".policy-packs.ok",
+  ".policy-playwright-install.ok",
   ".test-c2.ok",
   ".test-c3.ok",
 ]
@@ -312,11 +330,12 @@ outputs = [".test-conformance.ok"]
 description = "browser e2e (playwright)"
 depends = ["build:studio"]
 run = """
-PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright pnpm exec playwright install --with-deps chromium || PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright pnpm exec playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright pnpm -C packages/studio test:e2e
+PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright NO_COLOR= pnpm -C packages/studio test:e2e
 echo ok > .test-browser.ok
 """
 sources = [
+  "mise-tasks/playwright-install.mjs",
   "packages/studio/tests/**/*.ts",
   "packages/studio/src/**/*.ts",
   "packages/studio/playwright.config.ts",

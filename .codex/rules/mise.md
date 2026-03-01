@@ -1,9 +1,11 @@
 ---
 paths: ["mise.toml", "mise-tasks/**/*", ".github/workflows/*", "package.json"]
 ---
-# MISE ORCHESTRATION
-- **Proxy 100%:** `package.json` scripts = `mise run`. Workspace scripts are leaf invocations.
-- **DAG Flow:** Default parallel (`depends=[]`). Chain explicit for order (lint→fmt).
-- **Cache Contract:** Missing `sources`/`outputs` = FAIL. Tail tasks with `echo ok > .task.ok`. Meta-tasks emit `.ok` + declare dep stamps as `sources` for cascade invalidation. If a task reads repo-wide inputs (`pnpm install`, `biome ... .`), `sources` MUST include lockfiles and the full file classes the tool can touch; narrow `src/**/*.ts` globs are false-green.
-- **PATH/Exec:** `pnpm exec <cmd>` guarantees `.bin` resolution.
-- **Infra Gate:** `docker:up` MUST assert container `/healthz`. 0 false-green bootstrap.
+# ORCHESTRATION & MISE
+- **Proxy 100%:** `package.json` scripts = leaf `mise run` proxy ONLY.
+- **DAG:** Parallel default. Explicit chain for sequential (e.g., lint→fmt).
+- **Cache Contract:** Missing `sources`/`outputs` = FAIL. Tail tasks touch `.task.ok`. Meta-tasks emit `.ok` & use dep stamps as `sources` for cascade invalidation. Strict glob precision (no `src/**/*` false-greens).
+- **Execution:** `pnpm exec <cmd>` to enforce local `.bin` resolution.
+- **Playwright Gate:** Centralized `mise-tasks/playwright-install.mjs`. Cache-hit short-circuits. MUST clear `NO_COLOR` for 0-warning green runs.
+- **Infra Gate:** `docker:up` MUST strictly assert container `/healthz`. 0 false-green bootstrap.
+- **Snippet Safety:** Bash tutorials embedding JS `${...}` MUST use outer single quotes/heredoc to prevent host shell expansion.

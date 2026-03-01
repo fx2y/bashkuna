@@ -1,0 +1,17 @@
+graph TD
+  subgraph C2 Runtime [C2 Manifested Packs Runtime]
+    BashConfig --> |"customCommands win"| PackRegistry
+    PackRegistry --> |"createLazyCommand(pack:name)"| PackManifest[Pack Manifest]
+    PackManifest -.-> |"literal dynamic import()"| CoreIO[core-io commands]
+    BrowserBash --> |"filterBrowser(browser:'no')"| PackRegistry
+  end
+
+  subgraph C3 Transport [C3 Sandbox Parity]
+    ISandbox[ISandbox Contract]
+    ISandbox --> LocalSandbox[LocalSandbox /spawnHandle]
+    ISandbox --> RemoteSandbox[RemoteSandbox]
+    RemoteSandbox -- "HTTP POST/GET" --> Sandboxd[sandboxd]
+    RemoteSandbox -- "SSE (text/event-stream)" --> Sandboxd
+    RemoteSandbox -- "Tar Upload/Download" --> Sandboxd
+    DockerProvider --> |"DOCKER_RUNTIME_IMAGES"| RemoteSandbox
+  end
