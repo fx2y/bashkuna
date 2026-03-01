@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -160,15 +160,35 @@ export class LocalSandbox implements ISandbox {
   private readonly portMap: Map<number, number>;
   private stopped = false;
 
-  constructor(opts?: { ports?: number[]; sandboxId?: string; workdir?: string }) {
+  /** Module-level snapshot registry: snapshotId → snapshot workdir path. */
+  static readonly snapshotRegistry = new Map<string, string>();
+
+  constructor(opts?: {
+    ports?: number[];
+    sandboxId?: string;
+    workdir?: string;
+    sourceSnapshot?: string;
+  }) {
     this.sandboxId = opts?.sandboxId ?? randomUUID();
     this.workdir = opts?.workdir ?? join(tmpdir(), `sandbox-${this.sandboxId}`);
     this.portMap = new Map((opts?.ports ?? []).map((p) => [p, p]));
+    if (opts?.sourceSnapshot) {
+      const snapDir = LocalSandbox.snapshotRegistry.get(opts.sourceSnapshot);
+      if (!snapDir) throw new Error(`snapshot not found: ${opts.sourceSnapshot}`);
+      this._restoreSnapshot = snapDir;
+    }
   }
+
+  private _restoreSnapshot?: string;
 
   /** Ensure workdir exists (lazy; called before first FS op). */
   private async ensureWorkdir(): Promise<void> {
-    await mkdir(this.workdir, { recursive: true });
+    if (this._restoreSnapshot) {
+      await cp(this._restoreSnapshot, this.workdir, { recursive: true });
+      this._restoreSnapshot = undefined;
+    } else {
+      await mkdir(this.workdir, { recursive: true });
+    }
   }
 
   // C3.T0.2: overload shim — string → object
@@ -231,6 +251,16 @@ export class LocalSandbox implements ISandbox {
     const hp = this.portMap.get(p);
     if (hp == null) throw new Error(`port not declared: ${p}`);
     return `http://127.0.0.1:${hp}`;
+  }
+
+  // C3.V6: snapshot create — copies workdir to a snapshot dir; stores in static registry
+  async snapshot(): Promise<{ snapshotId: string }> {
+    await this.ensureWorkdir();
+    const snapshotId = randomUUID();
+    const snapDir = join(tmpdir(), `snapshot-${snapshotId}`);
+    await cp(this.workdir, snapDir, { recursive: true });
+    LocalSandbox.snapshotRegistry.set(snapshotId, snapDir);
+    return { snapshotId };
   }
 
   async stop(_opts?: { blocking?: boolean }): Promise<void> {

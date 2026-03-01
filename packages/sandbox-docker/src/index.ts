@@ -21,15 +21,17 @@ export const DOCKER_SANDBOXD_URL = (): string =>
  * Create an ISandbox backed by sandboxd running inside Docker.
  * C3.T4.3: tar file endpoints and snapshot cycle are handled transparently
  * by RemoteSandbox (HTTP API delegation to sandboxd).
+ * C3.V6: accepts source option for snapshot restore.
  */
 export async function createDockerSandbox(opts?: {
   ports?: number[];
   runtime?: string;
   baseUrl?: string;
+  source?: { type: "snapshot"; snapshotId: string };
 }): Promise<ISandbox> {
   const url = opts?.baseUrl ?? DOCKER_SANDBOXD_URL();
   const runtime = opts?.runtime ?? "node24";
-  return createRemoteSandbox(url, { ports: opts?.ports ?? [], runtime });
+  return createRemoteSandbox(url, { ports: opts?.ports ?? [], runtime, source: opts?.source });
 }
 
 /**

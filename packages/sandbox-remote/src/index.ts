@@ -289,6 +289,15 @@ class RemoteSandbox implements ISandbox {
     return `http://127.0.0.1:${hp}`;
   }
 
+  // C3.V6: snapshot create — POST /sandboxes/:id/snapshots
+  async snapshot(): Promise<{ snapshotId: string }> {
+    return requestJson<{ snapshotId: string }>(
+      this.baseUrl,
+      `sandboxes/${this.sandboxId}/snapshots`,
+      { method: "POST" },
+    );
+  }
+
   async extendTimeout(ms: number): Promise<void> {
     await requestNoContent(this.baseUrl, `sandboxes/${this.sandboxId}/extend-timeout`, {
       method: "POST",
@@ -331,17 +340,23 @@ function iCmdToHandle(cmd: ICommand): CommandHandle {
 /**
  * Create a RemoteSandbox (ISandbox) against the given sandboxd base URL.
  * C3.T3.1: returns cmdId-proxy (RemoteSandbox) not buffered-ExecResult wrapper.
+ * C3.V6: accepts source.type=snapshot to restore from an existing snapshot.
  */
 export async function createRemoteSandbox(
   baseUrl: string,
-  opts?: { ports?: number[]; runtime?: string },
+  opts?: { ports?: number[]; runtime?: string; source?: { type: "snapshot"; snapshotId: string } },
 ): Promise<RemoteSandbox> {
+  const body: Record<string, unknown> = {
+    runtime: opts?.runtime ?? "node24",
+    ports: opts?.ports ?? [],
+  };
+  if (opts?.source) body.source = opts.source;
   const created = await requestJson<{ sandboxId: string; ports: Record<string, number> }>(
     baseUrl,
     "sandboxes",
     {
       method: "POST",
-      body: JSON.stringify({ runtime: opts?.runtime ?? "node24", ports: opts?.ports ?? [] }),
+      body: JSON.stringify(body),
     },
   );
   return new RemoteSandbox(baseUrl, created);

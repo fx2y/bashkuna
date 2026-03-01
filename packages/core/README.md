@@ -95,12 +95,57 @@ const out = await handle.stdout(); // "hello\n"
 |---|---|
 | `@bashkuna/core` | Types + `createDispatcher`, `chainMissing`, `notFound`, deprecated compat re-exports |
 | `@bashkuna/core/core` | Browser-safe contract only (no deprecated compat aliases) |
-| `@bashkuna/core/adapters/local` | `LocalRunner`, `LocalProvider` |
+| `@bashkuna/core/adapters/local` | `LocalRunner`, `LocalProvider`, `LocalSandbox` |
 | `@bashkuna/core/adapters/vercel-sandbox` | `VercelSandboxCompat` |
 | `@bashkuna/core/adapters/browser` | Browser-safe types only |
+
+## ISandbox / ICommand Contract (C3)
+
+**ISandbox** is the full sandbox contract — file I/O, port mapping, snapshot lifecycle, process execution:
+
+```ts
+import { LocalSandbox } from "@bashkuna/core/adapters/local";
+import type { ICommand } from "@bashkuna/core";
+
+const sb = new LocalSandbox({ ports: [3000] });
+
+// runCommand: string overload (non-detached, returns ICommand+exitCode)
+const cmd = await sb.runCommand("echo", ["hello"]);
+
+// runCommand: object overload (detached, returns live ICommand)
+const live = await sb.runCommand({ cmd: "sh", args: ["-c", "sleep 1; echo done"], detached: true });
+const { exitCode } = await live.wait(); // wait for completion
+
+// logs(): structured {stream, data} — no exit events; channel separation guaranteed
+for await (const entry of live.logs()) {
+  // entry: { stream: "stdout" | "stderr", data: string }
+}
+
+// File I/O
+await sb.mkDir("app");
+await sb.writeFiles([{ path: "app/a.txt", content: Buffer.from("hello") }]);
+const dstPath = await sb.downloadFile({ path: "app/a.txt" }, { path: "a.txt", cwd: "/tmp" });
+
+// Port gate: throws if port not declared at construction
+sb.domain(3000); // "http://127.0.0.1:3000"
+sb.domain(9999); // throws: "port not declared: 9999"
+
+// Snapshot: create + restore
+const { snapshotId } = await sb.snapshot();
+const sb2 = new LocalSandbox({ sourceSnapshot: snapshotId }); // restored workdir
+```
+
+**Provider transport behavior:**
+- `LocalSandbox` — direct OS process + real filesystem; snapshots via `fs.cp` to `os.tmpdir()`.
+- `RemoteSandbox` (via `createRemoteSandbox`) — sandboxd REST/SSE; logs via SSE (`text/event-stream`); files via tar upload/download.
+- `DockerProvider` / `createDockerSandbox` — identical to RemoteSandbox over sandboxd in Docker container.
+
+**Deprecation:** `LocalProvider: SandboxProvider` (old `Sandbox` interface) is a thin bridge over `LocalSandbox`. Use `LocalSandbox` directly.
 
 ## Constraints
 
 - Core barrel (`@bashkuna/core/core`) must never contain `node:*`, `process.`, `Buffer`, or adapter imports (enforced by CI bundlecheck).
 - `Sandbox` in the public API remains an **interface** only; adapters use unique class names.
 - `CommandHandle.kill/stdout/stderr` must be fully implemented by all adapters.
+- `ICommand.logs()` yields ONLY `LogEntry{stream,data}` — exit events never emitted.
+- `ISandbox.domain(p)` MUST throw if `p` not declared in `portMap`.

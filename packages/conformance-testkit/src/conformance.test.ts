@@ -3,6 +3,7 @@ import { VercelSandboxCompat } from "@bashkuna/core";
 import { LocalProvider, LocalRunner } from "@bashkuna/sandbox-local";
 import { LocalSandbox } from "@bashkuna/core/adapters/local";
 import { DockerProvider, createDockerSandbox } from "@bashkuna/sandbox-docker";
+import { createRemoteSandbox } from "@bashkuna/sandbox-remote";
 /**
  * Conformance test runner.
  * Selects provider via PROVIDER env var (default: local).
@@ -16,14 +17,46 @@ import {
   type ProviderCapability,
 } from "./suite.js";
 
-const providerKey = (process.env.PROVIDER ?? "local") as "local" | "docker";
+// ── C3.T5.2: strict capability gate — non-full providers are rejected ──────────
+const providerKey = (process.env.PROVIDER ?? "local") as "local" | "docker" | "remote";
+
+const SANDBOXD_URL = process.env.SANDBOXD_URL ?? "http://127.0.0.1:8787";
 
 const providerMatrix: Record<
-  "local" | "docker",
+  "local" | "docker" | "remote",
   { provider: SandboxProvider; capability: ProviderCapability }
 > = {
   local: { provider: LocalProvider, capability: "full" },
   docker: { provider: DockerProvider, capability: "full" },
+  remote: {
+    provider: {
+      create: async () => {
+        const sb = await createRemoteSandbox(SANDBOXD_URL);
+        return {
+          runCommand: async (cmd: string, args: string[] = []) => {
+            const icmd = await sb.runCommand({ cmd, args });
+            return {
+              async *logs() {
+                for await (const e of (icmd as import("@bashkuna/core").ICommand).logs())
+                  yield { type: e.stream as "stdout" | "stderr", chunk: e.data };
+                const { exitCode } = await (icmd as import("@bashkuna/core").ICommand).wait();
+                yield { type: "exit" as const, exitCode };
+              },
+              wait: async () => ({
+                exitCode: (await (icmd as import("@bashkuna/core").ICommand).wait()).exitCode,
+              }),
+              kill: () => (icmd as import("@bashkuna/core").ICommand).kill(),
+              stdout: () => (icmd as import("@bashkuna/core").ICommand).stdout(),
+              stderr: () => (icmd as import("@bashkuna/core").ICommand).stderr(),
+            };
+          },
+          extendTimeout: (ms: number) => sb.extendTimeout(ms),
+          stop: () => sb.stop(),
+        };
+      },
+    },
+    capability: "full",
+  },
 };
 
 const selected = providerMatrix[providerKey];
@@ -56,13 +89,34 @@ const vercelAsRunner: Runner = {
 };
 defineRunnerParitySuite(new LocalRunner(), vercelAsRunner, "local-vs-vercel-compat");
 
-// ── C3.E5 / C3.T5.1: ISandbox conformance (C3.V1 overload parity gate) ───────
-// Covers: overloads, detached wait, log ordering, file IO, domain gate.
+// ── C3.E5 / C3.T5.1: ISandbox conformance (C3.V1..V6 gate) ──────────────────
+// Covers: overloads, detached wait, log ordering, file IO, domain gate, snapshot cycle.
 
 const isandboxCapability = selected.capability; // inherit from provider matrix
+
 const isandboxFactory =
   providerKey === "docker"
     ? () => createDockerSandbox()
-    : () => Promise.resolve(new LocalSandbox());
+    : providerKey === "remote"
+      ? () => createRemoteSandbox(SANDBOXD_URL)
+      : () => Promise.resolve(new LocalSandbox());
 
-defineISandboxSuite(isandboxFactory, providerKey, isandboxCapability);
+const isandboxPortedFactory =
+  providerKey === "docker"
+    ? (ports: number[]) => createDockerSandbox({ ports })
+    : providerKey === "remote"
+      ? (ports: number[]) => createRemoteSandbox(SANDBOXD_URL, { ports })
+      : (ports: number[]) => Promise.resolve(new LocalSandbox({ ports }));
+
+const isandboxSnapshotFactory =
+  providerKey === "docker"
+    ? (sid: string) => createDockerSandbox({ source: { type: "snapshot", snapshotId: sid } })
+    : providerKey === "remote"
+      ? (sid: string) =>
+          createRemoteSandbox(SANDBOXD_URL, { source: { type: "snapshot", snapshotId: sid } })
+      : (sid: string) => Promise.resolve(new LocalSandbox({ sourceSnapshot: sid }));
+
+defineISandboxSuite(isandboxFactory, providerKey, isandboxCapability, {
+  portedFactory: isandboxPortedFactory,
+  snapshotFactory: isandboxSnapshotFactory,
+});

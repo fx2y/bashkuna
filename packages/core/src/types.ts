@@ -144,6 +144,8 @@ export interface ISandbox {
   ): Promise<string | null>;
   /** Returns http://127.0.0.1:${mappedPort}; throws if port not declared at create. */
   domain(p: number): string;
+  /** Create a snapshot of the current workdir; returns snapshotId for later restore. */
+  snapshot(): Promise<{ snapshotId: string }>;
   stop(opts?: { blocking?: boolean }): Promise<void>;
   extendTimeout(ms: number): Promise<void>;
 }

@@ -6,6 +6,10 @@ import type {
   SandboxEvent,
   SandboxProvider,
 } from "@bashkuna/core";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 export type ProviderCapability = "full" | "stub" | "skip";
@@ -154,16 +158,25 @@ export function defineRunnerParitySuite(a: Runner, b: Runner, label: string): vo
 /**
  * Extended conformance suite targeting the ISandbox/ICommand contract.
  * Covers C3.V1..C3.V6 parity axes: overloads, detached wait, log ordering,
- * cwd/env, file IO, domain gate.
+ * cwd/env, file IO, domain gate, snapshot cycle.
+ *
+ * opts.portedFactory: factory that creates sandbox with declared ports (for C3.V4 URL test).
+ * opts.snapshotFactory: factory that creates sandbox from a snapshotId (for C3.V6 smoke).
  *
  * Usage:
- *   defineISandboxSuite(() => new LocalSandbox(), "local");
- *   defineISandboxSuite(() => createDockerSandbox(), "docker");
+ *   defineISandboxSuite(() => new LocalSandbox(), "local", "full", {
+ *     portedFactory: (ports) => new LocalSandbox({ ports }),
+ *     snapshotFactory: (sid) => new LocalSandbox({ sourceSnapshot: sid }),
+ *   });
  */
 export function defineISandboxSuite(
   factory: () => Promise<ISandbox> | ISandbox,
   label: string,
   capability: ProviderCapability = "full",
+  opts?: {
+    portedFactory?: (ports: number[]) => Promise<ISandbox> | ISandbox;
+    snapshotFactory?: (snapshotId: string) => Promise<ISandbox> | ISandbox;
+  },
 ): void {
   if (capability !== "full") {
     describe(`isandbox-conformance [${label}]`, () => {
@@ -208,7 +221,27 @@ export function defineISandboxSuite(
       expect(out.trim()).toBe("stdout-collect");
     });
 
-    // ── Log ordering: stdout before stderr ────────────────────────────────
+    // ── C3.V2: structured logs shape gate ────────────────────────────────
+    it("C3.V2: logs() yields {stream:'stdout'|'stderr', data:string} shape only", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({
+        cmd: "sh",
+        args: ["-c", "printf 'out'; printf 'err' >&2"],
+        detached: true,
+      });
+      const entries: LogEntry[] = [];
+      for await (const e of cmd.logs()) entries.push(e);
+      // shape: all entries are {stream, data} with correct types
+      for (const e of entries) {
+        expect(["stdout", "stderr"]).toContain(e.stream);
+        expect(typeof e.data).toBe("string");
+      }
+      // channel separation: both streams present
+      expect(entries.some((e) => e.stream === "stdout" && e.data.length > 0)).toBe(true);
+      expect(entries.some((e) => e.stream === "stderr" && e.data.length > 0)).toBe(true);
+    });
+
+    // ── Log ordering: stdout/stderr in emission order ─────────────────────
     it("log ordering: logs() yields stdout then stderr in emission order", async () => {
       const sb = await factory();
       const cmd = await sb.runCommand({
@@ -247,10 +280,51 @@ export function defineISandboxSuite(
       expect(out).toBe("fixture-content");
     });
 
-    // ── domain() strict port gate ─────────────────────────────────────────
+    // ── C3.V3: downloadFile roundtrip ─────────────────────────────────────
+    it("C3.V3: mkDir+writeFiles+downloadFile roundtrip matches contract", async () => {
+      const sb = await factory();
+      const content = `roundtrip-${randomUUID()}`;
+      await sb.mkDir("dl");
+      await sb.writeFiles([{ path: "dl/rt.txt", content: Buffer.from(content) }]);
+      const dstDir = join(tmpdir(), `rt-${randomUUID()}`);
+      const dstPath = await sb.downloadFile(
+        { path: "dl/rt.txt" },
+        { path: "rt.txt", cwd: dstDir },
+        { mkdirRecursive: true },
+      );
+      expect(typeof dstPath).toBe("string");
+      const read = await readFile(dstPath as string, "utf8");
+      expect(read).toBe(content);
+    });
+
+    // ── C3.V4: domain() strict port gate (throw) ──────────────────────────
     it("domain() throws for undeclared port", async () => {
       const sb = await factory();
       expect(() => sb.domain(9999)).toThrow(/port not declared/);
+    });
+
+    // ── C3.V4: domain() returns URL for declared port ─────────────────────
+    it("C3.V4: domain() returns usable URL for declared port", async () => {
+      if (!opts?.portedFactory) return; // skip if provider does not support pored factory
+      const sb = await opts.portedFactory([3000]);
+      const url = sb.domain(3000);
+      expect(url).toMatch(/^http:\/\//);
+      expect(url).toContain("3000");
+    });
+
+    // ── C3.V6: snapshot create/recreate cycle ────────────────────────────
+    it("C3.V6: snapshot create+restore cycle preserves written files", async () => {
+      if (!opts?.snapshotFactory) return; // skip if provider does not support snapshots
+      const content = `snap-${randomUUID()}`;
+      const sb = await factory();
+      await sb.writeFiles([{ path: "snap.txt", content: Buffer.from(content) }]);
+      const { snapshotId } = await sb.snapshot();
+      expect(typeof snapshotId).toBe("string");
+
+      const sb2 = await opts.snapshotFactory(snapshotId);
+      const cat = await sb2.runCommand({ cmd: "cat", args: ["snap.txt"] });
+      const out = await (cat as ICommand).stdout();
+      expect(out).toBe(content);
     });
 
     // ── stop() idempotent ─────────────────────────────────────────────────

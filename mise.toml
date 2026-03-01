@@ -206,7 +206,7 @@ outputs = [".test-c2.ok"]
 
 # ── test:c3 ─────────────────────────────────────────────────────────────────
 [tasks."test:c3"]
-description = "C3 contract tests: ISandbox overload parity, file IO, conformance suite (C3.E5, C3.V1)"
+description = "C3 contract tests: ISandbox overload parity, structured logs (C3.V2), file roundtrip (C3.V3), domain gate (C3.V4), snapshot cycle (C3.V6), remote provider matrix (C3.T5.2)"
 depends = ["build"]
 run = """
 pnpm -C packages/sandboxd exec vitest run
@@ -303,7 +303,7 @@ outputs = [
 
 # ── test:docker ──────────────────────────────────────────────────────────────
 [tasks."test:docker"]
-description = "docker provider integration"
+description = "Docker provider full conformance: health+parity (C3.T5.5), tar streaming (C3.V5), snapshot cycle (C3.V6) — requires docker:up"
 depends = ["build", "docker:up"]
 run = """
 PROVIDER=docker pnpm -C packages/conformance-testkit test

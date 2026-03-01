@@ -143,5 +143,36 @@ graph TD
 | **C1.T3** | strings Unicode-aware | ✅ DONE | TextDecoder+`\p{L}\p{N}\p{P}\p{S}\p{Zs}`/gu regex |
 | **C1.T4** | ls -F parity | ✅ DONE | suffix fn + -d mode (ST.C1.06, ST1.18) |
 | **C2.T0** | Hardening + release | ✅ DONE | Stamp audit; migration notes; compounding spec loop |
+| **C3.E0..E5** | ISandbox contract, providers, conformance | ✅ DONE | ICommand+ISandbox in types.ts; LocalSandbox, RemoteSandbox, DockerProvider; 32-test matrix |
+| **C3.E6** | Orchestration + transport invariants + docs | ✅ DONE | V2-V6 gates; snapshot cycle; remote matrix; rules+README+ADR |
 
-*Generated from `00-learnings.sqlite` and `02-htn.sqlite`.*
+*Generated from `00-learnings.sqlite`, `02-htn.sqlite`, and `03-htn.sqlite`.*
+
+---
+
+## 8. ISandbox Contract (C3)
+
+### 8.1 Transport model
+
+| Provider | Process | File I/O | Logs | Snapshot |
+|---|---|---|---|---|
+| `LocalSandbox` | `node:child_process` spawn | `node:fs/promises` | sync in-process buffer | `fs.cp` → `snapshotRegistry` (static Map) |
+| `RemoteSandbox` | POST /commands → cmdId | tar POST/GET (system `tar`) | SSE `text/event-stream` | POST /snapshots → restore via `source.type=snapshot` |
+| `DockerProvider` | RemoteSandbox over Docker sandboxd | same as Remote | same as Remote | same as Remote |
+
+### 8.2 ISandbox interface additions (C3)
+
+```ts
+interface ISandbox {
+  snapshot(): Promise<{ snapshotId: string }>;
+  // ...all C3.T0.1 members: runCommand(overloads), mkDir, writeFiles, downloadFile, domain, stop, extendTimeout
+}
+```
+
+### 8.3 Key invariants
+
+- `ICommand.logs()` yields ONLY `{stream:"stdout"|"stderr", data:string}` — no exit events (C3.V2).
+- File transport is tar-only: `writeFiles` packs to tmpdir → POST; `downloadFile` GETs tar → extracts (C3.V3).
+- `domain(p)` throws `/port not declared/` for undeclared ports; returns `http://127.0.0.1:${p}` for declared (C3.V4).
+- `snapshot()` create + restore cycle preserves written files across providers (C3.V6).
+- Conformance matrix (`PROVIDER=local|docker|remote`) all require `capability:"full"` (C3.T5.2).
