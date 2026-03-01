@@ -32,6 +32,10 @@ export default defineConfig({
         find: "@bashkuna/sandbox-docker",
         replacement: resolve(__dirname, "../sandbox-docker/src/index.ts"),
       },
+      {
+        find: "@bashkuna/sandbox-remote",
+        replacement: resolve(__dirname, "../sandbox-remote/src/index.ts"),
+      },
     ],
   },
 });

@@ -204,9 +204,29 @@ sources = [
 ]
 outputs = [".test-c2.ok"]
 
+# ── test:c3 ─────────────────────────────────────────────────────────────────
+[tasks."test:c3"]
+description = "C3 contract tests: ISandbox overload parity, file IO, conformance suite (C3.E5, C3.V1)"
+depends = ["build"]
+run = """
+pnpm -C packages/sandboxd exec vitest run
+pnpm -C packages/sandbox-remote exec vitest run
+PROVIDER=local pnpm -C packages/conformance-testkit exec vitest run
+echo ok > .test-c3.ok
+"""
+sources = [
+  "packages/sandboxd/src/**/*.ts",
+  "packages/sandbox-remote/src/**/*.ts",
+  "packages/conformance-testkit/src/**/*.ts",
+  "packages/core/src/**/*.ts",
+  "packages/sandbox-local/src/**/*.ts",
+  "packages/sandbox-docker/src/**/*.ts",
+]
+outputs = [".test-c3.ok"]
+
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs+test:c2"
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs+test:c2+test:c3"
 depends = [
   "fmt",
   "lint",
@@ -219,6 +239,7 @@ depends = [
   "policy:scripts",
   "policy:packs",
   "test:c2",
+  "test:c3",
 ]
 run = """
 echo VERIFY_FAST_OK
@@ -236,6 +257,7 @@ sources = [
   ".policy-scripts.ok",
   ".policy-packs.ok",
   ".test-c2.ok",
+  ".test-c3.ok",
 ]
 outputs = [".verify-fast.ok"]
 
@@ -251,6 +273,8 @@ sources = [
   "packages/conformance-testkit/src/**/*.ts",
   "packages/core/src/**/*.ts",
   "packages/sandbox-local/src/**/*.ts",
+  "packages/sandbox-docker/src/**/*.ts",
+  "packages/sandbox-remote/src/**/*.ts",
   "packages/conformance-testkit/package.json",
 ]
 outputs = [".test-conformance.ok"]

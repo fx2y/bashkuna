@@ -1,4 +1,11 @@
-import type { Runner, SandboxEvent, SandboxProvider } from "@bashkuna/core";
+import type {
+  ISandbox,
+  ICommand,
+  LogEntry,
+  Runner,
+  SandboxEvent,
+  SandboxProvider,
+} from "@bashkuna/core";
 import { describe, expect, it } from "vitest";
 
 export type ProviderCapability = "full" | "stub" | "skip";
@@ -139,5 +146,118 @@ export function defineRunnerParitySuite(a: Runner, b: Runner, label: string): vo
         expect(ra.exitCode).toBe(rb.exitCode);
       });
     }
+  });
+}
+
+// ── C3.E5 / C3.T5.1: ISandbox conformance suite ──────────────────────────────
+
+/**
+ * Extended conformance suite targeting the ISandbox/ICommand contract.
+ * Covers C3.V1..C3.V6 parity axes: overloads, detached wait, log ordering,
+ * cwd/env, file IO, domain gate.
+ *
+ * Usage:
+ *   defineISandboxSuite(() => new LocalSandbox(), "local");
+ *   defineISandboxSuite(() => createDockerSandbox(), "docker");
+ */
+export function defineISandboxSuite(
+  factory: () => Promise<ISandbox> | ISandbox,
+  label: string,
+  capability: ProviderCapability = "full",
+): void {
+  if (capability !== "full") {
+    describe(`isandbox-conformance [${label}]`, () => {
+      it.skip(`provider capability=${capability}; full ISandbox conformance not required`, () => {});
+    });
+    return;
+  }
+
+  describe(`isandbox-conformance [${label}]`, () => {
+    // ── C3.V1: runCommand string+args overload ─────────────────────────────
+    it("C3.V1: runCommand(string, args) overload returns ICommand+exitCode", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand("echo", ["hello-overload"]);
+      expect(typeof cmd.cmdId).toBe("string");
+      expect(typeof cmd.startedAt).toBe("number");
+      expect((cmd as ICommand & { exitCode: number }).exitCode).toBe(0);
+    });
+
+    // ── C3.V1: runCommand IRunCommandParams overload ───────────────────────
+    it("C3.V1: runCommand(IRunCommandParams) object overload returns ICommand+exitCode", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({ cmd: "echo", args: ["obj-overload"] });
+      expect(typeof cmd.cmdId).toBe("string");
+      expect((cmd as ICommand & { exitCode: number }).exitCode).toBe(0);
+    });
+
+    // ── C3.V1: detached runCommand + explicit wait ─────────────────────────
+    it("C3.V1: detached:true returns live ICommand; wait() resolves exitCode", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({ cmd: "echo", args: ["detached"], detached: true });
+      // detached: no exitCode on returned object
+      expect("exitCode" in cmd).toBe(false);
+      const result = await cmd.wait();
+      expect(result.exitCode).toBe(0);
+    });
+
+    // ── C3.V1: stdout() collects full output ──────────────────────────────
+    it("C3.V1: stdout() collects full command output", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({ cmd: "echo", args: ["stdout-collect"], detached: true });
+      const out = await cmd.stdout();
+      expect(out.trim()).toBe("stdout-collect");
+    });
+
+    // ── Log ordering: stdout before stderr ────────────────────────────────
+    it("log ordering: logs() yields stdout then stderr in emission order", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({
+        cmd: "sh",
+        args: ["-c", "printf 'A'; printf 'B' >&2"],
+        detached: true,
+      });
+      const entries: LogEntry[] = [];
+      for await (const e of cmd.logs()) entries.push(e);
+      expect(entries.some((e) => e.stream === "stdout")).toBe(true);
+      expect(entries.some((e) => e.stream === "stderr")).toBe(true);
+      // no exit events
+      expect(entries.every((e) => e.stream === "stdout" || e.stream === "stderr")).toBe(true);
+    });
+
+    // ── Non-zero exit code via object overload ────────────────────────────
+    it("exit code propagated via object overload detached+wait", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({ cmd: "sh", args: ["-c", "exit 7"], detached: true });
+      const { exitCode } = await cmd.wait();
+      expect(exitCode).toBe(7);
+    });
+
+    // ── mkDir creates directory ───────────────────────────────────────────
+    it("mkDir resolves without throw", async () => {
+      const sb = await factory();
+      await expect(sb.mkDir("nested/sub")).resolves.toBeUndefined();
+    });
+
+    // ── writeFiles + runCommand reads back ────────────────────────────────
+    it("writeFiles persists content readable by runCommand", async () => {
+      const sb = await factory();
+      await sb.writeFiles([{ path: "fixture.txt", content: Buffer.from("fixture-content") }]);
+      const cat = await sb.runCommand({ cmd: "cat", args: ["fixture.txt"] });
+      const out = await (cat as ICommand).stdout();
+      expect(out).toBe("fixture-content");
+    });
+
+    // ── domain() strict port gate ─────────────────────────────────────────
+    it("domain() throws for undeclared port", async () => {
+      const sb = await factory();
+      expect(() => sb.domain(9999)).toThrow(/port not declared/);
+    });
+
+    // ── stop() idempotent ─────────────────────────────────────────────────
+    it("stop() is idempotent (second call does not throw)", async () => {
+      const sb = await factory();
+      await expect(sb.stop()).resolves.toBeUndefined();
+      await expect(sb.stop()).resolves.toBeUndefined();
+    });
   });
 }

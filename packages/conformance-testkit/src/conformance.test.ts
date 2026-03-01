@@ -1,7 +1,8 @@
 import type { Runner, SandboxProvider } from "@bashkuna/core";
 import { VercelSandboxCompat } from "@bashkuna/core";
 import { LocalProvider, LocalRunner } from "@bashkuna/sandbox-local";
-import { DockerProvider } from "@bashkuna/sandbox-docker";
+import { LocalSandbox } from "@bashkuna/core/adapters/local";
+import { DockerProvider, createDockerSandbox } from "@bashkuna/sandbox-docker";
 /**
  * Conformance test runner.
  * Selects provider via PROVIDER env var (default: local).
@@ -10,6 +11,7 @@ import { DockerProvider } from "@bashkuna/sandbox-docker";
  */
 import {
   defineConformanceSuite,
+  defineISandboxSuite,
   defineRunnerParitySuite,
   type ProviderCapability,
 } from "./suite.js";
@@ -53,3 +55,14 @@ const vercelAsRunner: Runner = {
   spawn: (cmd, opts) => new LocalRunner().spawn(cmd, opts),
 };
 defineRunnerParitySuite(new LocalRunner(), vercelAsRunner, "local-vs-vercel-compat");
+
+// ── C3.E5 / C3.T5.1: ISandbox conformance (C3.V1 overload parity gate) ───────
+// Covers: overloads, detached wait, log ordering, file IO, domain gate.
+
+const isandboxCapability = selected.capability; // inherit from provider matrix
+const isandboxFactory =
+  providerKey === "docker"
+    ? () => createDockerSandbox()
+    : () => Promise.resolve(new LocalSandbox());
+
+defineISandboxSuite(isandboxFactory, providerKey, isandboxCapability);

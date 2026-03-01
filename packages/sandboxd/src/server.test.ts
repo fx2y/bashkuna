@@ -128,9 +128,20 @@ describe("sandboxd server", () => {
       })
     ).json()) as { sandboxId: string };
 
-    // Verify domain via runCommand that checks env (indirectly; domain is on ISandbox not http)
-    // domain() is ISandbox-level, not exposed via HTTP directly yet — verified via type contract
-    expect(sandboxId).toBeTruthy();
+    // C3.T5.3: port policy - returned portMap is identity mapping; valid key present
+    const body = (await (
+      await fetch(`${baseUrl}/sandboxes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ports: [3000] }),
+      })
+    ).json()) as { sandboxId: string; ports: Record<string, number> };
+
+    expect(body.sandboxId).toBeTruthy();
+    // Identity port mapping: declared port maps to itself
+    expect(body.ports["3000"]).toBe(3000);
+    // Undeclared port NOT in portMap
+    expect(body.ports["9999"]).toBeUndefined();
   });
 
   it("C3.T2.7: snapshot create/restore cycle", async () => {
@@ -186,5 +197,53 @@ describe("sandboxd server", () => {
 
     const missingRes = await fetch(`${baseUrl}/sandboxes/${sandboxId}`, { method: "DELETE" });
     expect(missingRes.status).toBe(404);
+  });
+
+  // ── C3.T5.3: command ID uniqueness per sandbox ─────────────────────────────
+  it("C3.T5.3: each runCommand returns a distinct cmdId (UUID)", async () => {
+    const { sandboxId } = (await (
+      await fetch(`${baseUrl}/sandboxes`, { method: "POST" })
+    ).json()) as { sandboxId: string };
+
+    const run1 = (await (
+      await fetch(`${baseUrl}/sandboxes/${sandboxId}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: "echo", args: ["a"] }),
+      })
+    ).json()) as { cmdId: string };
+
+    const run2 = (await (
+      await fetch(`${baseUrl}/sandboxes/${sandboxId}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: "echo", args: ["b"] }),
+      })
+    ).json()) as { cmdId: string };
+
+    expect(run1.cmdId).toBeTruthy();
+    expect(run2.cmdId).toBeTruthy();
+    // Each command gets a distinct UUID
+    expect(run1.cmdId).not.toBe(run2.cmdId);
+  });
+
+  // ── C3.T5.3: SSE done event includes exitCode ─────────────────────────────
+  it("C3.T5.3: SSE done event contains exitCode field", async () => {
+    const { sandboxId } = (await (
+      await fetch(`${baseUrl}/sandboxes`, { method: "POST" })
+    ).json()) as { sandboxId: string };
+
+    const { cmdId } = (await (
+      await fetch(`${baseUrl}/sandboxes/${sandboxId}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: "sh", args: ["-c", "exit 3"], detached: true }),
+      })
+    ).json()) as { cmdId: string };
+
+    const logsRes = await fetch(`${baseUrl}/sandboxes/${sandboxId}/commands/${cmdId}/logs`);
+    const text = await logsRes.text();
+    expect(text).toContain("event: done");
+    expect(text).toContain('"exitCode"');
   });
 });
