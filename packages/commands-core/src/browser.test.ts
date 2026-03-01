@@ -29,6 +29,12 @@ describe("BrowserBash: smoke", () => {
     expect(r.exitCode).toBe(127);
   });
 
+  it("unknown pack ids fail fast with valid ids (C2.R1)", () => {
+    expect(() => new Bash({ cwd: "/", packs: ["missing-pack"] })).toThrow(
+      /unknown pack id\(s\): missing-pack; valid: core-io/,
+    );
+  });
+
   it("custom command registers and dispatches", async () => {
     const b = new Bash({ cwd: "/" });
     b.reg.set("ping", async () => ({ stdout: "pong\n", stderr: "", exitCode: 0 }));

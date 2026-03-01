@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type {
   CommandHandle,
@@ -16,11 +16,60 @@ import type {
   SandboxProvider,
 } from "../types.js";
 
+const ABORT_ERR = "AbortError";
+
+function abortError(): Error {
+  const err = new Error("operation aborted");
+  err.name = ABORT_ERR;
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+function emitTo(stream: NodeJS.WritableStream | undefined, chunk: string): void {
+  stream?.write(chunk);
+}
+
+function ensureWithinRoot(root: string, abs: string, kind: string, input: string): string {
+  const rel = relative(root, abs);
+  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) return abs;
+  throw new Error(`${kind} escapes sandbox root: ${input}`);
+}
+
+function resolveSandboxPath(root: string, input = ".", cwd?: string, kind = "path"): string {
+  const base = cwd == null ? root : resolve(root, cwd);
+  return ensureWithinRoot(root, resolve(base, input), kind, input);
+}
+
+function resolveSpawn(p: IRunCommandParams): { cmd: string; args: string[] } {
+  if (p.sudo) throw new Error("sudo is not supported by LocalSandbox");
+  return { cmd: p.cmd, args: p.args ?? [] };
+}
+
+function signalExitCode(code: number | null, signal: NodeJS.Signals | null): number {
+  if (code != null) return code;
+  if (signal === "SIGKILL") return 137;
+  if (signal === "SIGTERM") return 143;
+  return 1;
+}
+
 /**
  * Queue-based append-only event buffer with index-based multi-reader iteration.
  * Merges stdout+stderr+exit into ordered SandboxEvents; supports concurrent logs() consumers.
  */
-function spawnHandle(cmd: string, args: string[], opts?: ExecOpts): CommandHandle {
+function spawnHandle(
+  cmd: string,
+  args: string[],
+  opts?: ExecOpts,
+  extra?: {
+    signal?: AbortSignal;
+    stdout?: NodeJS.WritableStream;
+    stderr?: NodeJS.WritableStream;
+  },
+): CommandHandle {
+  throwIfAborted(extra?.signal);
   const proc = spawn(cmd, args, {
     stdio: "pipe",
     ...(opts?.cwd != null && { cwd: opts.cwd }),
@@ -38,24 +87,35 @@ function spawnHandle(cmd: string, args: string[], opts?: ExecOpts): CommandHandl
   };
 
   proc.stdout?.on("data", (c: Buffer) => {
-    buf.push({ type: "stdout", chunk: c.toString() });
+    const chunk = c.toString();
+    emitTo(extra?.stdout, chunk);
+    buf.push({ type: "stdout", chunk });
     broadcast();
   });
   proc.stderr?.on("data", (c: Buffer) => {
-    buf.push({ type: "stderr", chunk: c.toString() });
+    const chunk = c.toString();
+    emitTo(extra?.stderr, chunk);
+    buf.push({ type: "stderr", chunk });
     broadcast();
   });
-  proc.on("close", (code) => {
-    exitCode = code ?? 0;
+  const abortHandler = () => {
+    proc.kill("SIGTERM");
+  };
+  extra?.signal?.addEventListener("abort", abortHandler, { once: true });
+  proc.on("close", (code, signal) => {
+    exitCode = signalExitCode(code, signal);
     buf.push({ type: "exit", exitCode });
     closed = true;
+    extra?.signal?.removeEventListener("abort", abortHandler);
     broadcast();
   });
 
   const waitClose = (): Promise<{ exitCode: number }> =>
     closed
       ? Promise.resolve({ exitCode })
-      : new Promise((r) => proc.once("close", (c) => r({ exitCode: c ?? 0 })));
+      : new Promise((r) =>
+          proc.once("close", (code, signal) => r({ exitCode: signalExitCode(code, signal) })),
+        );
 
   return {
     async *logs() {
@@ -71,8 +131,8 @@ function spawnHandle(cmd: string, args: string[], opts?: ExecOpts): CommandHandl
       }
     },
     wait: waitClose,
-    kill: () => {
-      proc.kill();
+    kill: (signal = "SIGTERM") => {
+      proc.kill(signal);
       return Promise.resolve();
     },
     async stdout() {
@@ -103,6 +163,7 @@ class LocalCommand implements ICommand {
   readonly cwd: string;
   readonly startedAt: number;
   private readonly handle: CommandHandle;
+  private forcedExitCode?: number;
 
   constructor(handle: CommandHandle, meta: { cwd: string }) {
     this.cmdId = randomUUID();
@@ -120,8 +181,30 @@ class LocalCommand implements ICommand {
   }
 
   async wait(_opts?: { signal?: AbortSignal }): Promise<ICommand & { exitCode: number }> {
-    const { exitCode } = await this.handle.wait();
-    return Object.assign(this as ICommand, { exitCode });
+    throwIfAborted(_opts?.signal);
+    const exit = this.handle.wait();
+    if (_opts?.signal == null) {
+      const { exitCode } = await exit;
+      return Object.assign(this as ICommand, {
+        exitCode: this.forcedExitCode != null && exitCode === 0 ? this.forcedExitCode : exitCode,
+      });
+    }
+    const { exitCode } = await Promise.race([
+      exit,
+      new Promise<{ exitCode: number }>((_, reject) => {
+        _opts.signal?.addEventListener(
+          "abort",
+          () => {
+            void this.handle.kill("SIGTERM");
+            reject(abortError());
+          },
+          { once: true },
+        );
+      }),
+    ]);
+    return Object.assign(this as ICommand, {
+      exitCode: this.forcedExitCode != null && exitCode === 0 ? this.forcedExitCode : exitCode,
+    });
   }
 
   stdout(_opts?: { signal?: AbortSignal }): Promise<string> {
@@ -140,10 +223,11 @@ class LocalCommand implements ICommand {
   }
 
   async kill(
-    _signal?: "SIGTERM" | "SIGKILL",
+    signal: "SIGTERM" | "SIGKILL" = "SIGTERM",
     _opts?: { abortSignal?: AbortSignal },
   ): Promise<void> {
-    return this.handle.kill();
+    this.forcedExitCode = signal === "SIGKILL" ? 137 : 143;
+    return this.handle.kill(signal);
   }
 }
 
@@ -151,13 +235,14 @@ class LocalCommand implements ICommand {
 
 /**
  * LocalSandbox: ISandbox backed by local OS processes + real filesystem.
- * Creates a per-instance workdir under os.tmpdir(); cleans up on stop().
+ * Creates a per-instance workdir under os.tmpdir(); stop() is terminal and cleans up.
  */
 export class LocalSandbox implements ISandbox {
   readonly sandboxId: string;
   private readonly workdir: string;
   /** declared port → host port (local: identity mapping) */
   private readonly portMap: Map<number, number>;
+  private readonly activeCommands = new Set<ICommand>();
   private stopped = false;
 
   /** Module-level snapshot registry: snapshotId → snapshot workdir path. */
@@ -181,8 +266,13 @@ export class LocalSandbox implements ISandbox {
 
   private _restoreSnapshot?: string;
 
+  private assertRunning(): void {
+    if (this.stopped) throw new Error(`sandbox stopped: ${this.sandboxId}`);
+  }
+
   /** Ensure workdir exists (lazy; called before first FS op). */
   private async ensureWorkdir(): Promise<void> {
+    this.assertRunning();
     if (this._restoreSnapshot) {
       await cp(this._restoreSnapshot, this.workdir, { recursive: true });
       this._restoreSnapshot = undefined;
@@ -208,18 +298,23 @@ export class LocalSandbox implements ISandbox {
   }
 
   private async _run(p: IRunCommandParams): Promise<ICommand | (ICommand & { exitCode: number })> {
+    this.assertRunning();
     await this.ensureWorkdir();
-    const cwd = p.cwd ?? this.workdir;
-    const handle = spawnHandle(p.cmd, p.args ?? [], { cwd, env: p.env });
+    const cwd = resolveSandboxPath(this.workdir, p.cwd ?? ".", undefined, "cwd");
+    const spawned = resolveSpawn(p);
+    const handle = spawnHandle(spawned.cmd, spawned.args, { cwd, env: p.env }, p);
     const cmd = new LocalCommand(handle, { cwd });
+    this.activeCommands.add(cmd);
+    void handle.wait().finally(() => {
+      this.activeCommands.delete(cmd);
+    });
     if (p.detached) return cmd;
-    await handle.wait();
-    return cmd.wait();
+    return cmd.wait({ signal: p.signal });
   }
 
   async mkDir(path: string, _opts?: { signal?: AbortSignal }): Promise<void> {
     await this.ensureWorkdir();
-    await mkdir(join(this.workdir, path), { recursive: true });
+    await mkdir(resolveSandboxPath(this.workdir, path), { recursive: true });
   }
 
   async writeFiles(
@@ -228,7 +323,7 @@ export class LocalSandbox implements ISandbox {
   ): Promise<void> {
     await this.ensureWorkdir();
     for (const f of files) {
-      const abs = join(this.workdir, f.path);
+      const abs = resolveSandboxPath(this.workdir, f.path);
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, f.content);
     }
@@ -239,7 +334,8 @@ export class LocalSandbox implements ISandbox {
     dst: { path: string; cwd?: string },
     opts?: { mkdirRecursive?: boolean; signal?: AbortSignal },
   ): Promise<string | null> {
-    const srcAbs = join(src.cwd ?? this.workdir, src.path);
+    await this.ensureWorkdir();
+    const srcAbs = resolveSandboxPath(this.workdir, src.path, src.cwd, "src.path");
     const dstAbs = join(dst.cwd ?? process.cwd(), dst.path);
     if (opts?.mkdirRecursive) await mkdir(dirname(dstAbs), { recursive: true });
     await copyFile(srcAbs, dstAbs);
@@ -264,7 +360,25 @@ export class LocalSandbox implements ISandbox {
   }
 
   async stop(_opts?: { blocking?: boolean }): Promise<void> {
+    if (this.stopped) return;
     this.stopped = true;
+    const active = [...this.activeCommands];
+    await Promise.all(
+      active.map((cmd) =>
+        cmd.kill("SIGTERM").catch(() => {
+          /* ignore kill race */
+        }),
+      ),
+    );
+    await Promise.all(
+      active.map((cmd) =>
+        cmd.wait().catch(() => {
+          /* ignore wait race */
+        }),
+      ),
+    );
+    this.activeCommands.clear();
+    await rm(this.workdir, { recursive: true, force: true });
   }
 
   async extendTimeout(_ms: number): Promise<void> {

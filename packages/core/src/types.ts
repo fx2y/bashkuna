@@ -29,8 +29,8 @@ export interface CommandHandle {
   logs(): AsyncIterable<SandboxEvent>;
   /** Resolves when the command exits. */
   wait(): Promise<{ exitCode: number }>;
-  /** Kill the running process. May be a no-op for some runners. */
-  kill(): Promise<void>;
+  /** Kill the running process. Signal defaults to SIGTERM. */
+  kill(signal?: "SIGTERM" | "SIGKILL"): Promise<void>;
   /** Collect all stdout as a string. Waits for process to complete. */
   stdout(): Promise<string>;
   /** Collect all stderr as a string. Waits for process to complete. */

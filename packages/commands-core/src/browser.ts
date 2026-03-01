@@ -33,7 +33,22 @@ export interface BrowserBashConfig {
 
 /** Resolve pack IDs → CommandPack[]; filter to browser-safe cmds only. */
 function resolveBrowserPacks(ids?: string[]): CommandPack[] {
-  const base = ids === undefined ? allPacks : allPacks.filter((p) => ids.includes(p.id));
+  const base =
+    ids === undefined
+      ? allPacks
+      : (() => {
+          const selected = allPacks.filter((p) => ids.includes(p.id));
+          const known = new Set(selected.map((p) => p.id));
+          const unknown = ids.filter((id) => !known.has(id));
+          if (unknown.length > 0) {
+            const valid = allPacks
+              .map((p) => p.id)
+              .sort()
+              .join(", ");
+            throw new Error(`unknown pack id(s): ${unknown.join(", ")}; valid: ${valid}`);
+          }
+          return selected;
+        })();
   return base.map((p) => ({ ...p, cmds: filterBrowser(p.cmds) }));
 }
 

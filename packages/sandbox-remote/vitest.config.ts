@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -6,5 +7,8 @@ export default defineConfig({
     pool: "threads",
     include: ["src/**/*.test.ts"],
     passWithNoTests: true,
+  },
+  resolve: {
+    alias: [{ find: "@bashkuna/core", replacement: resolve(__dirname, "../core/src/index.ts") }],
   },
 });

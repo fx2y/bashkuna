@@ -16,6 +16,7 @@ describe("sandboxd server", () => {
   });
 
   afterEach(async () => {
+    server.closeAllConnections?.();
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
@@ -55,6 +56,19 @@ describe("sandboxd server", () => {
     expect(run.exitCode).toBe(0);
   });
 
+  it("rejects unsupported sudo requests deterministically", async () => {
+    const created = (await (await fetch(`${baseUrl}/sandboxes`, { method: "POST" })).json()) as {
+      sandboxId: string;
+    };
+    const runRes = await fetch(`${baseUrl}/sandboxes/${created.sandboxId}/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "echo", args: ["hello"], sudo: true }),
+    });
+    expect(runRes.status).toBe(400);
+    expect(await runRes.json()).toEqual({ error: "sudo is not supported by sandboxd" });
+  });
+
   it("C3.T2.4: SSE logs stream stdout/stderr events", async () => {
     const { sandboxId } = (await (
       await fetch(`${baseUrl}/sandboxes`, { method: "POST" })
@@ -86,7 +100,7 @@ describe("sandboxd server", () => {
 
     // Write a tar with one file using system tar
     const { execSync } = await import("node:child_process");
-    const { mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+    const { mkdirSync, readFileSync, writeFileSync, rmSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { tmpdir } = await import("node:os");
 
@@ -117,18 +131,15 @@ describe("sandboxd server", () => {
     const dlRes = await fetch(`${baseUrl}/sandboxes/${sandboxId}/files:download?path=hello.txt`);
     expect(dlRes.status).toBe(200);
     expect(dlRes.headers.get("content-type")).toContain("application/x-tar");
+
+    const extractDir = join(tmpdir(), `extract-${Date.now()}`);
+    mkdirSync(extractDir, { recursive: true });
+    execSync(`tar x -C ${extractDir}`, { input: Buffer.from(await dlRes.arrayBuffer()) });
+    expect(readFileSync(join(extractDir, "hello.txt"), "utf8")).toBe("hello-content");
+    rmSync(extractDir, { recursive: true, force: true });
   });
 
-  it("C3.T2.6: domain() returns URL for declared ports; unknown port returns error", async () => {
-    const { sandboxId } = (await (
-      await fetch(`${baseUrl}/sandboxes`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ports: [3000] }),
-      })
-    ).json()) as { sandboxId: string };
-
-    // C3.T5.3: port policy - returned portMap is identity mapping; valid key present
+  it("C3.T2.6: create sandbox returns declared port map only", async () => {
     const body = (await (
       await fetch(`${baseUrl}/sandboxes`, {
         method: "POST",
@@ -161,6 +172,9 @@ describe("sandboxd server", () => {
     const { snapshotId } = (await snapRes.json()) as { snapshotId: string };
     expect(typeof snapshotId).toBe("string");
 
+    const stopRes = await fetch(`${baseUrl}/sandboxes/${sandboxId}`, { method: "DELETE" });
+    expect(stopRes.status).toBe(204);
+
     // Restore snapshot into a new sandbox
     const restoreRes = await fetch(`${baseUrl}/sandboxes`, {
       method: "POST",
@@ -180,6 +194,20 @@ describe("sandboxd server", () => {
     expect(exitCode).toBe(0);
   });
 
+  it("rejects file download traversal outside sandbox root", async () => {
+    const { sandboxId } = (await (
+      await fetch(`${baseUrl}/sandboxes`, { method: "POST" })
+    ).json()) as { sandboxId: string };
+
+    const dlRes = await fetch(
+      `${baseUrl}/sandboxes/${sandboxId}/files:download?path=../escape.txt`,
+    );
+    expect(dlRes.status).toBe(500);
+    expect(await dlRes.json()).toEqual({
+      error: expect.stringMatching(/sandbox root/),
+    });
+  });
+
   it("supports extend-timeout + stop lifecycle", async () => {
     const { sandboxId } = (await (
       await fetch(`${baseUrl}/sandboxes`, { method: "POST" })
@@ -197,6 +225,31 @@ describe("sandboxd server", () => {
 
     const missingRes = await fetch(`${baseUrl}/sandboxes/${sandboxId}`, { method: "DELETE" });
     expect(missingRes.status).toBe(404);
+  });
+
+  it("C3.R2: command kill endpoint preserves requested signal", async () => {
+    const { sandboxId } = (await (
+      await fetch(`${baseUrl}/sandboxes`, { method: "POST" })
+    ).json()) as { sandboxId: string };
+
+    const { cmdId } = (await (
+      await fetch(`${baseUrl}/sandboxes/${sandboxId}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: "sleep", args: ["2"], detached: true }),
+      })
+    ).json()) as { cmdId: string };
+
+    const killRes = await fetch(
+      `${baseUrl}/sandboxes/${sandboxId}/commands/${cmdId}?signal=SIGTERM`,
+      { method: "DELETE" },
+    );
+    expect(killRes.status).toBe(204);
+
+    const logsRes = await fetch(`${baseUrl}/sandboxes/${sandboxId}/commands/${cmdId}/logs`);
+    const text = await logsRes.text();
+    expect(text).toContain("event: done");
+    expect(text).not.toContain('"exitCode":0');
   });
 
   // ── C3.T5.3: command ID uniqueness per sandbox ─────────────────────────────

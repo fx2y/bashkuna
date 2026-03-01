@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LocalSandbox } from "./adapters/local.js";
 import type { Runner, Sandbox, SandboxEvent, SandboxProvider } from "./index.js";
 import * as core from "./index.js";
 
@@ -65,6 +66,16 @@ describe("@bashkuna/core – boundary guard (dist/core.js)", () => {
     }
     const forbidden = /\bnode:|\bprocess\.|\bBuffer\b|@bashkuna\/sandbox/;
     expect(src).not.toMatch(forbidden);
+  });
+});
+
+describe("@bashkuna/core – LocalSandbox guard rails", () => {
+  it("sudo:true rejects deterministically (C3.R1)", async () => {
+    const sb = new LocalSandbox();
+    await expect(sb.runCommand({ cmd: "echo", args: ["hello"], sudo: true })).rejects.toThrow(
+      /sudo is not supported by LocalSandbox/,
+    );
+    await sb.stop();
   });
 });
 

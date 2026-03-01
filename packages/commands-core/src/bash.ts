@@ -10,7 +10,17 @@ import type { BashCommand, BashConfig, CommandPack, FsContext } from "./types.js
 /** Resolve pack IDs to CommandPack instances. Undefined → all built-in packs. */
 function resolvePacks(ids?: string[]): CommandPack[] {
   if (ids === undefined) return allPacks;
-  return allPacks.filter((p) => ids.includes(p.id));
+  const selected = allPacks.filter((p) => ids.includes(p.id));
+  const known = new Set(selected.map((p) => p.id));
+  const unknown = ids.filter((id) => !known.has(id));
+  if (unknown.length > 0) {
+    const valid = allPacks
+      .map((p) => p.id)
+      .sort()
+      .join(", ");
+    throw new Error(`unknown pack id(s): ${unknown.join(", ")}; valid: ${valid}`);
+  }
+  return selected;
 }
 
 /**

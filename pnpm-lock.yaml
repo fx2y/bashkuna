@@ -61,6 +61,9 @@ importers:
       '@bashkuna/sandbox-local':
         specifier: workspace:*
         version: link:../sandbox-local
+      '@bashkuna/sandbox-remote':
+        specifier: workspace:*
+        version: link:../sandbox-remote
     devDependencies:
       typescript:
         specifier: '*'

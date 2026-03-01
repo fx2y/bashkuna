@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { cp, mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -18,8 +18,7 @@ type SandboxState = {
   commands: Map<string, ICommand & { exitCode?: number }>;
   createdAt: number;
   ttl: number;
-  /** snapshotId → snapshot workdir path */
-  snapshots: Map<string, string>;
+  workdir: string;
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -57,6 +56,43 @@ const isStringArray = (v: unknown): v is string[] =>
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
+function normalizeSandboxSegment(input: string, kind: string): string {
+  const normalized = posix.normalize(input === "" ? "." : input);
+  if (posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) {
+    throw new Error(`${kind} escapes sandbox root: ${input}`);
+  }
+  return normalized;
+}
+
+function resolveSandboxPath(root: string, path: string, cwd?: string): string {
+  const base = cwd == null ? root : resolve(root, normalizeSandboxSegment(cwd, "cwd"));
+  const abs = resolve(base, path);
+  const rel = relative(root, abs);
+  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) return abs;
+  throw new Error(`path escapes sandbox root: ${path}`);
+}
+
+async function runTarCapture(args: string[], stdinBuf?: Buffer): Promise<Buffer> {
+  return new Promise((resolveBuf, reject) => {
+    const proc = spawn("tar", args, { stdio: ["pipe", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    proc.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
+    proc.on("close", (code) =>
+      code === 0 ? resolveBuf(Buffer.concat(chunks)) : reject(new Error(`tar exit ${code}`)),
+    );
+    proc.stdin?.end(stdinBuf ?? Buffer.alloc(0));
+  });
+}
+
+async function assertSafeTarEntries(body: Buffer): Promise<void> {
+  const listing = (await runTarCapture(["tf", "-"], body)).toString("utf8");
+  for (const raw of listing.split("\n")) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    normalizeSandboxSegment(entry, "tar entry");
+  }
+}
+
 // ── C3.T2.4: SSE log stream helper ───────────────────────────────────────────
 
 async function streamLogs(res: ServerResponse, cmd: ICommand): Promise<void> {
@@ -78,6 +114,7 @@ async function streamLogs(res: ServerResponse, cmd: ICommand): Promise<void> {
 
 /** Extract incoming tar body into targetDir. Uses system tar. */
 async function extractTar(body: Buffer, targetDir: string): Promise<void> {
+  await assertSafeTarEntries(body);
   await mkdir(targetDir, { recursive: true });
   await new Promise<void>((resolve, reject) => {
     const proc = spawn("tar", ["x", "-C", targetDir], { stdio: ["pipe", "pipe", "pipe"] });
@@ -87,10 +124,13 @@ async function extractTar(body: Buffer, targetDir: string): Promise<void> {
 }
 
 /** Pack path inside baseDir into a tar stream, pipe to response. */
-async function packTar(res: ServerResponse, baseDir: string, relPath: string): Promise<void> {
+async function packTar(res: ServerResponse, rootDir: string, relPath: string): Promise<void> {
+  const safePath = normalizeSandboxSegment(relPath, "path");
+  resolveSandboxPath(rootDir, safePath);
+  const args = ["c", "-C", rootDir, safePath];
   res.writeHead(200, { "Content-Type": "application/x-tar" });
   await new Promise<void>((resolve, reject) => {
-    const proc = spawn("tar", ["c", "-C", baseDir, relPath], { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn("tar", args, { stdio: ["ignore", "pipe", "pipe"] });
     proc.stdout?.pipe(res, { end: true });
     proc.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`tar exit ${code}`))));
   });
@@ -104,6 +144,7 @@ const snapDir = (snapshotId: string) => join(tmpdir(), `snapshot-${snapshotId}`)
 
 export function createSandboxdServer(): Server {
   const sandboxes = new Map<string, SandboxState>();
+  const snapshots = new Map<string, string>();
 
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -131,14 +172,7 @@ export function createSandboxdServer(): Server {
         let initialWorkdir: string | undefined;
         if (isObj(body) && isObj(body.source) && body.source.type === "snapshot") {
           const sid = body.source.snapshotId as string;
-          // Find snapshot across all sandboxes
-          for (const st of sandboxes.values()) {
-            const snap = st.snapshots.get(sid);
-            if (snap) {
-              initialWorkdir = snap;
-              break;
-            }
-          }
+          initialWorkdir = snapshots.get(sid);
           if (!initialWorkdir) {
             json(res, 404, { error: `snapshot not found: ${sid}` });
             return;
@@ -166,7 +200,7 @@ export function createSandboxdServer(): Server {
           commands: new Map(),
           createdAt: Date.now(),
           ttl: 300_000,
-          snapshots: new Map(),
+          workdir,
         };
         sandboxes.set(sandboxId, state);
         json(res, 201, { sandboxId, ports: portMap });
@@ -189,6 +223,7 @@ export function createSandboxdServer(): Server {
       // ── DELETE /sandboxes/:id ──────────────────────────────────────────────
       if (method === "DELETE" && seg.length === 2) {
         await state.sandbox.stop();
+        await rm(state.workdir, { recursive: true, force: true });
         sandboxes.delete(sandboxId);
         noContent(res);
         return;
@@ -220,24 +255,31 @@ export function createSandboxdServer(): Server {
           cwd,
           env,
           detached = false,
+          sudo = false,
         } = body as {
           cmd: string;
           args?: unknown;
           cwd?: unknown;
           env?: unknown;
           detached?: unknown;
+          sudo?: unknown;
         };
         if (!isStringArray(args as unknown[])) {
           json(res, 400, { error: "args must be string[]" });
+          return;
+        }
+        if (sudo === true) {
+          json(res, 400, { error: "sudo is not supported by sandboxd" });
           return;
         }
 
         const icmd = await state.sandbox.runCommand({
           cmd,
           args: args as string[],
-          cwd: typeof cwd === "string" ? cwd : undefined,
+          cwd: typeof cwd === "string" ? normalizeSandboxSegment(cwd, "cwd") : undefined,
           env: isObj(env) ? (env as Record<string, string>) : undefined,
           detached: Boolean(detached),
+          sudo: false,
         });
 
         const cmdId = (icmd as ICommand).cmdId;
@@ -281,13 +323,24 @@ export function createSandboxdServer(): Server {
         return;
       }
 
+      // ── DELETE /sandboxes/:id/commands/:cmdId ────────────────────────────
+      if (method === "DELETE" && seg.length === 4 && seg[2] === "commands") {
+        const cmdId = seg[3];
+        const icmd = state.commands.get(cmdId);
+        if (!icmd) {
+          respond404(res);
+          return;
+        }
+        const signal = url.searchParams.get("signal") === "SIGKILL" ? "SIGKILL" : "SIGTERM";
+        await icmd.kill(signal);
+        noContent(res);
+        return;
+      }
+
       // ── POST /sandboxes/:id/files:write ── C3.T2.5 ────────────────────────
       if (method === "POST" && seg.length === 3 && seg[2] === "files:write") {
         const body = await readBody(req);
-        // Extract tar into sandbox workdir (via LocalSandbox's workdir path)
-        // We reach into the sandbox's workdir via the state
-        const sbWorkdir = join(tmpdir(), `sandbox-${sandboxId}`);
-        await extractTar(body, sbWorkdir);
+        await extractTar(body, state.workdir);
         json(res, 200, { ok: true });
         return;
       }
@@ -299,19 +352,19 @@ export function createSandboxdServer(): Server {
         seg[2] === "files:download"
       ) {
         const relPath = url.searchParams.get("path") ?? ".";
-        const sbWorkdir = join(tmpdir(), `sandbox-${sandboxId}`);
-        await packTar(res, sbWorkdir, relPath);
+        const cwd = url.searchParams.get("cwd") ?? undefined;
+        const resolved = resolveSandboxPath(state.workdir, relPath, cwd);
+        const safeRel = normalizeSandboxSegment(relative(state.workdir, resolved) || ".", "path");
+        await packTar(res, state.workdir, safeRel);
         return;
       }
 
       // ── POST /sandboxes/:id/snapshots ── C3.T2.7 ──────────────────────────
       if (method === "POST" && seg.length === 3 && seg[2] === "snapshots") {
         const snapshotId = randomUUID();
-        const srcWorkdir = join(tmpdir(), `sandbox-${sandboxId}`);
         const dstWorkdir = snapDir(snapshotId);
-        await mkdir(dstWorkdir, { recursive: true });
-        await cp(srcWorkdir, dstWorkdir, { recursive: true });
-        state.snapshots.set(snapshotId, dstWorkdir);
+        await cp(state.workdir, dstWorkdir, { recursive: true });
+        snapshots.set(snapshotId, dstWorkdir);
         json(res, 201, { snapshotId });
         return;
       }

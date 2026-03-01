@@ -17,7 +17,7 @@ _.fnox-env = { tools = true, profile = "dev" }
 [tasks.install]
 description = "install workspace deps"
 run = "pnpm install"
-sources = ["package.json", "pnpm-workspace.yaml", "packages/*/package.json"]
+sources = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "packages/*/package.json"]
 outputs = ["node_modules/.modules.yaml"]
 
 # ── build ────────────────────────────────────────────────────────────────────
@@ -54,7 +54,21 @@ run = """
 pnpm biome format --write .
 echo ok > .fmt.ok
 """
-sources = ["packages/**/src/**/*.ts", "biome.json"]
+sources = [
+  "packages/**/*.ts",
+  "packages/**/*.tsx",
+  "packages/**/*.js",
+  "packages/**/*.json",
+  "packages/**/*.md",
+  "docs/**/*.md",
+  ".codex/rules/**/*.md",
+  "*.json",
+  "*.yaml",
+  "*.yml",
+  "*.toml",
+  "*.md",
+  "AGENTS.md",
+]
 outputs = [".fmt.ok"]
 
 # ── lint ─────────────────────────────────────────────────────────────────────
@@ -65,7 +79,21 @@ run = """
 pnpm biome lint --diagnostic-level=error .
 echo ok > .lint.ok
 """
-sources = ["packages/**/src/**/*.ts", "biome.json"]
+sources = [
+  "packages/**/*.ts",
+  "packages/**/*.tsx",
+  "packages/**/*.js",
+  "packages/**/*.json",
+  "packages/**/*.md",
+  "docs/**/*.md",
+  ".codex/rules/**/*.md",
+  "*.json",
+  "*.yaml",
+  "*.yml",
+  "*.toml",
+  "*.md",
+  "AGENTS.md",
+]
 outputs = [".lint.ok"]
 
 # ── type ─────────────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import type {
@@ -12,6 +12,42 @@ import type {
   SandboxEvent,
   SandboxProvider,
 } from "@bashkuna/core";
+
+const ABORT_ERR = "AbortError";
+
+function abortError(): Error {
+  const err = new Error("operation aborted");
+  err.name = ABORT_ERR;
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+function emitTo(stream: NodeJS.WritableStream | undefined, chunk: string): void {
+  stream?.write(chunk);
+}
+
+function resolveLocalPath(root: string, input: string): string {
+  const abs = resolve(root, input);
+  const rel = relative(root, abs);
+  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) return abs;
+  throw new Error(`local path escapes root: ${input}`);
+}
+
+function normalizeSandboxSegment(input: string, kind: string): string {
+  const normalized = posix.normalize(input === "" ? "." : input);
+  if (posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) {
+    throw new Error(`${kind} escapes sandbox root: ${input}`);
+  }
+  return normalized;
+}
+
+function resolveSandboxPath(path: string, cwd?: string): string {
+  const base = cwd == null ? "." : normalizeSandboxSegment(cwd, "cwd");
+  return normalizeSandboxSegment(posix.join(base, path), "path");
+}
 
 // ── Shared HTTP helpers ───────────────────────────────────────────────────────
 
@@ -113,9 +149,37 @@ class RemoteCommand implements ICommand {
     this._exitCode = meta.exitCode;
   }
 
+  async collect(opts?: {
+    signal?: AbortSignal;
+    stdout?: NodeJS.WritableStream;
+    stderr?: NodeJS.WritableStream;
+  }): Promise<LogEntry[]> {
+    const url = endpoint(this.baseUrl, `sandboxes/${this.sandboxId}/commands/${this.cmdId}/logs`);
+    const res = await fetch(url, opts?.signal ? { signal: opts.signal } : undefined);
+    if (!res.ok || !res.body) return [];
+    const entries: LogEntry[] = [];
+    for await (const entry of parseSseStream(res.body, (code) => {
+      this._exitCode = code;
+    })) {
+      if (entry.stream === "stdout") emitTo(opts?.stdout, entry.data);
+      else emitTo(opts?.stderr, entry.data);
+      entries.push(entry);
+    }
+    return entries;
+  }
+
+  async waitForExit(opts?: {
+    signal?: AbortSignal;
+    stdout?: NodeJS.WritableStream;
+    stderr?: NodeJS.WritableStream;
+  }): Promise<ICommand & { exitCode: number }> {
+    if (this._exitCode === undefined) await this.collect(opts);
+    return Object.assign(this as ICommand, { exitCode: this._exitCode ?? 0 });
+  }
+
   async *logs(_opts?: { signal?: AbortSignal }): AsyncGenerator<LogEntry, void, void> {
     const url = endpoint(this.baseUrl, `sandboxes/${this.sandboxId}/commands/${this.cmdId}/logs`);
-    const res = await fetch(url);
+    const res = await fetch(url, _opts?.signal ? { signal: _opts.signal } : undefined);
     if (!res.ok || !res.body) return;
     yield* parseSseStream(res.body, (code) => {
       this._exitCode = code;
@@ -123,44 +187,41 @@ class RemoteCommand implements ICommand {
   }
 
   async wait(_opts?: { signal?: AbortSignal }): Promise<ICommand & { exitCode: number }> {
-    if (this._exitCode !== undefined) {
-      return Object.assign(this as ICommand, { exitCode: this._exitCode });
-    }
-    // Drain logs; parseSseStream sets _exitCode from done event
-    for await (const _ of this.logs()) {
-      // drain
-    }
-    return Object.assign(this as ICommand, { exitCode: this._exitCode ?? 0 });
+    return this.waitForExit({ signal: _opts?.signal });
   }
 
-  async stdout(): Promise<string> {
-    const chunks: string[] = [];
-    for await (const e of this.logs()) {
-      if (e.stream === "stdout") chunks.push(e.data);
-    }
-    return chunks.join("");
+  async stdout(opts?: { signal?: AbortSignal }): Promise<string> {
+    const entries = await this.collect({ signal: opts?.signal });
+    return entries
+      .filter((e) => e.stream === "stdout")
+      .map((e) => e.data)
+      .join("");
   }
 
-  async stderr(): Promise<string> {
-    const chunks: string[] = [];
-    for await (const e of this.logs()) {
-      if (e.stream === "stderr") chunks.push(e.data);
-    }
-    return chunks.join("");
+  async stderr(opts?: { signal?: AbortSignal }): Promise<string> {
+    const entries = await this.collect({ signal: opts?.signal });
+    return entries
+      .filter((e) => e.stream === "stderr")
+      .map((e) => e.data)
+      .join("");
   }
 
-  async output(s: "stdout" | "stderr" | "both"): Promise<string> {
-    const all: LogEntry[] = [];
-    for await (const e of this.logs()) all.push(e);
-    if (s === "both") return all.map((e) => e.data).join("");
-    return all
+  async output(s: "stdout" | "stderr" | "both", opts?: { signal?: AbortSignal }): Promise<string> {
+    const entries = await this.collect({ signal: opts?.signal });
+    if (s === "both") return entries.map((e) => e.data).join("");
+    return entries
       .filter((e) => e.stream === s)
       .map((e) => e.data)
       .join("");
   }
 
-  async kill(): Promise<void> {
-    // sandboxd v2 has no kill endpoint; noop
+  async kill(signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): Promise<void> {
+    await requestNoContent(
+      this.baseUrl,
+      `sandboxes/${this.sandboxId}/commands/${this.cmdId}?signal=${encodeURIComponent(signal)}`,
+      { method: "DELETE" },
+      [404],
+    );
   }
 }
 
@@ -205,15 +266,22 @@ class RemoteSandbox implements ISandbox {
   runCommand(
     a: string | IRunCommandParams,
     b?: string[],
-    _c?: { signal?: AbortSignal },
+    c?: { signal?: AbortSignal },
   ): Promise<ICommand | (ICommand & { exitCode: number })> {
     if (typeof a === "string") {
-      return this._run({ cmd: a, args: b ?? [] }) as Promise<ICommand & { exitCode: number }>;
+      return this._run({
+        cmd: a,
+        args: b ?? [],
+        signal: c?.signal,
+      }) as Promise<ICommand & { exitCode: number }>;
     }
     return this._run(a);
   }
 
   private async _run(p: IRunCommandParams): Promise<ICommand | (ICommand & { exitCode: number })> {
+    if (p.sudo) throw new Error("sudo is not supported by RemoteSandbox");
+    throwIfAborted(p.signal);
+    const detached = p.detached || p.signal != null || p.stdout != null || p.stderr != null;
     const res = await requestJson<{ cmdId: string; startedAt: number; exitCode?: number }>(
       this.baseUrl,
       `sandboxes/${this.sandboxId}/commands`,
@@ -222,26 +290,51 @@ class RemoteSandbox implements ISandbox {
         body: JSON.stringify({
           cmd: p.cmd,
           args: p.args ?? [],
-          cwd: p.cwd,
+          cwd: p.cwd == null ? undefined : normalizeSandboxSegment(p.cwd, "cwd"),
           env: p.env,
-          detached: p.detached ?? false,
+          detached,
         }),
       },
     );
-    const cmd = new RemoteCommand(this.baseUrl, this.sandboxId, res);
-    if (p.detached) return cmd;
+    const cmd = new RemoteCommand(this.baseUrl, this.sandboxId, {
+      ...res,
+      cwd: p.cwd == null ? "" : normalizeSandboxSegment(p.cwd, "cwd"),
+    });
+    if (p.signal) {
+      p.signal.addEventListener(
+        "abort",
+        () => {
+          void cmd.kill("SIGTERM").catch(() => {
+            /* ignore abort race */
+          });
+        },
+        { once: true },
+      );
+    }
+    if (p.detached) {
+      if (p.stdout || p.stderr) {
+        void cmd.collect({ signal: p.signal, stdout: p.stdout, stderr: p.stderr }).catch(() => {
+          /* best-effort tee for detached mode */
+        });
+      }
+      return cmd;
+    }
+    if (detached) {
+      return cmd.waitForExit({ signal: p.signal, stdout: p.stdout, stderr: p.stderr });
+    }
     return Object.assign(cmd, { exitCode: res.exitCode ?? 0 });
   }
 
   async mkDir(path: string): Promise<void> {
-    await this._run({ cmd: "mkdir", args: ["-p", path] });
+    await this._run({ cmd: "mkdir", args: ["-p", normalizeSandboxSegment(path, "path")] });
   }
 
   async writeFiles(files: { path: string; content: Buffer }[]): Promise<void> {
     const tmp = await mkdtemp(join(tmpdir(), "rwf-"));
     try {
       for (const f of files) {
-        const abs = join(tmp, f.path);
+        const normalized = normalizeSandboxSegment(f.path, "path");
+        const abs = resolveLocalPath(tmp, normalized);
         await mkdir(dirname(abs), { recursive: true });
         await writeFile(abs, f.content);
       }
@@ -262,10 +355,11 @@ class RemoteSandbox implements ISandbox {
     dst: { path: string; cwd?: string },
     opts?: { mkdirRecursive?: boolean },
   ): Promise<string | null> {
+    const remotePath = resolveSandboxPath(src.path, src.cwd);
     const res = await fetch(
       endpoint(
         this.baseUrl,
-        `sandboxes/${this.sandboxId}/files:download?path=${encodeURIComponent(src.path)}`,
+        `sandboxes/${this.sandboxId}/files:download?path=${encodeURIComponent(remotePath)}`,
       ),
     );
     if (!res.ok) return null;
@@ -275,7 +369,7 @@ class RemoteSandbox implements ISandbox {
       await runTar(["x", "-C", tmp], tarBuf);
       const dstAbs = join(dst.cwd ?? process.cwd(), dst.path);
       if (opts?.mkdirRecursive) await mkdir(dirname(dstAbs), { recursive: true });
-      await copyFile(join(tmp, src.path), dstAbs);
+      await copyFile(resolveLocalPath(tmp, remotePath), dstAbs);
       return dstAbs;
     } finally {
       await rm(tmp, { recursive: true, force: true });

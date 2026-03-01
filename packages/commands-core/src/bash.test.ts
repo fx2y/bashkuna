@@ -491,6 +491,12 @@ describe("pack model", () => {
     expect(r.exitCode).toBe(127);
   });
 
+  it("unknown pack ids fail fast with valid ids (C2.R1)", () => {
+    expect(() => new Bash({ packs: ["missing-pack"], cwd: "/" })).toThrow(
+      /unknown pack id\(s\): missing-pack; valid: core-io/,
+    );
+  });
+
   it("customCommands override pack commands (C2.E2 precedence)", async () => {
     const customCat = async () => ({ stdout: "custom", stderr: "", exitCode: 0 as const });
     const bash = new Bash({ customCommands: { cat: customCat }, cwd: "/" });

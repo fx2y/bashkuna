@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 
 export type ProviderCapability = "full" | "stub" | "skip";
@@ -221,6 +222,33 @@ export function defineISandboxSuite(
       expect(out.trim()).toBe("stdout-collect");
     });
 
+    it("C3.V1: stdout/stderr sinks receive streamed output", async () => {
+      const sb = await factory();
+      const stdoutChunks: string[] = [];
+      const stderrChunks: string[] = [];
+      const stdout = new Writable({
+        write(chunk, _enc, cb) {
+          stdoutChunks.push(chunk.toString());
+          cb();
+        },
+      });
+      const stderr = new Writable({
+        write(chunk, _enc, cb) {
+          stderrChunks.push(chunk.toString());
+          cb();
+        },
+      });
+      const cmd = await sb.runCommand({
+        cmd: "sh",
+        args: ["-c", "printf 'sink-out'; printf 'sink-err' >&2"],
+        stdout,
+        stderr,
+      });
+      expect((cmd as ICommand & { exitCode: number }).exitCode).toBe(0);
+      expect(stdoutChunks.join("")).toBe("sink-out");
+      expect(stderrChunks.join("")).toBe("sink-err");
+    });
+
     // ── C3.V2: structured logs shape gate ────────────────────────────────
     it("C3.V2: logs() yields {stream:'stdout'|'stderr', data:string} shape only", async () => {
       const sb = await factory();
@@ -251,10 +279,10 @@ export function defineISandboxSuite(
       });
       const entries: LogEntry[] = [];
       for await (const e of cmd.logs()) entries.push(e);
-      expect(entries.some((e) => e.stream === "stdout")).toBe(true);
-      expect(entries.some((e) => e.stream === "stderr")).toBe(true);
-      // no exit events
-      expect(entries.every((e) => e.stream === "stdout" || e.stream === "stderr")).toBe(true);
+      expect(entries).toEqual([
+        { stream: "stdout", data: "A" },
+        { stream: "stderr", data: "B" },
+      ]);
     });
 
     // ── Non-zero exit code via object overload ────────────────────────────
@@ -297,6 +325,20 @@ export function defineISandboxSuite(
       expect(read).toBe(content);
     });
 
+    it("C3.V3: sandbox file APIs reject traversal outside sandbox root", async () => {
+      const sb = await factory();
+      await expect(
+        sb.writeFiles([{ path: "../escape.txt", content: Buffer.from("nope") }]),
+      ).rejects.toThrow(/sandbox root/);
+      await expect(
+        sb.downloadFile(
+          { path: "../escape.txt" },
+          { path: "escape.txt", cwd: join(tmpdir(), `escape-${randomUUID()}`) },
+          { mkdirRecursive: true },
+        ),
+      ).rejects.toThrow(/sandbox root/);
+    });
+
     // ── C3.V4: domain() strict port gate (throw) ──────────────────────────
     it("domain() throws for undeclared port", async () => {
       const sb = await factory();
@@ -327,11 +369,43 @@ export function defineISandboxSuite(
       expect(out).toBe(content);
     });
 
+    it("C3.R2: kill(signal) terminates detached commands", async () => {
+      const sb = await factory();
+      const cmd = await sb.runCommand({ cmd: "sleep", args: ["2"], detached: true });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await cmd.kill("SIGTERM");
+      const { exitCode } = await cmd.wait();
+      expect(exitCode).not.toBe(0);
+      await sb.stop();
+    });
+
+    it("C3.R1: signal abort triggers command cancellation", async () => {
+      const sb = await factory();
+      const controller = new AbortController();
+      const cmd = await sb.runCommand({
+        cmd: "sleep",
+        args: ["2"],
+        detached: true,
+        signal: controller.signal,
+      });
+      controller.abort();
+      const { exitCode } = await cmd.wait();
+      expect(exitCode).not.toBe(0);
+      await sb.stop();
+    });
+
     // ── stop() idempotent ─────────────────────────────────────────────────
     it("stop() is idempotent (second call does not throw)", async () => {
       const sb = await factory();
       await expect(sb.stop()).resolves.toBeUndefined();
       await expect(sb.stop()).resolves.toBeUndefined();
+    });
+
+    it("stop() is terminal: later operations reject", async () => {
+      const sb = await factory();
+      await sb.stop();
+      await expect(sb.mkDir("after-stop")).rejects.toThrow();
+      await expect(sb.runCommand("echo", ["after-stop"])).rejects.toThrow();
     });
   });
 }

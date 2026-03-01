@@ -17,7 +17,8 @@
   "dependencies": {
     "@bashkuna/core": "workspace:*",
     "@bashkuna/sandbox-local": "workspace:*",
-    "@bashkuna/sandbox-docker": "workspace:*"
+    "@bashkuna/sandbox-docker": "workspace:*",
+    "@bashkuna/sandbox-remote": "workspace:*"
   },
   "devDependencies": {
     "typescript": "*",

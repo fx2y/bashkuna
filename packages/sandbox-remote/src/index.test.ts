@@ -1,4 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { LogEntry } from "@bashkuna/core";
 import { createRemoteSandbox, RemoteProvider } from "./index.js";
@@ -30,6 +34,8 @@ function makeMockServer(opts: {
   ports?: Record<string, number>;
   /** Simulated file store for files:write/download roundtrip */
   fileStore?: Map<string, Buffer>;
+  onCommand?: (body: unknown) => void;
+  onKill?: (signal: string) => void;
 }) {
   const sid = opts.sandboxId ?? "s1";
   const cid = opts.cmdId ?? "c1";
@@ -53,6 +59,7 @@ function makeMockServer(opts: {
     // POST /sandboxes/:id/commands
     if (method === "POST" && seg[0] === "sandboxes" && seg[2] === "commands") {
       const body = (await readJson(req)) as { detached?: boolean };
+      opts.onCommand?.(body);
       res.writeHead(201, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -61,6 +68,19 @@ function makeMockServer(opts: {
           ...(body.detached ? {} : { exitCode }),
         }),
       );
+      return;
+    }
+
+    // DELETE /sandboxes/:id/commands/:cmdId
+    if (
+      method === "DELETE" &&
+      seg[0] === "sandboxes" &&
+      seg[2] === "commands" &&
+      seg.length === 4
+    ) {
+      opts.onKill?.(url.searchParams.get("signal") ?? "SIGTERM");
+      res.writeHead(204);
+      res.end();
       return;
     }
 
@@ -184,6 +204,49 @@ describe("C3.T3.1: RemoteCommand (cmdId proxy)", () => {
     const cmd = await sb.runCommand({ cmd: "sh", args: ["-c", "echo hi"], detached: true });
     const result = await cmd.wait();
     expect(result.exitCode).toBe(0);
+  });
+
+  it("advanced params force detached transport and stream into sinks", async () => {
+    let commandBody: unknown;
+    await stopServer(server);
+    server = makeMockServer({
+      stdout: "sink-out",
+      stderr: "sink-err",
+      exitCode: 0,
+      onCommand: (body) => {
+        commandBody = body;
+      },
+    });
+    baseUrl = await startServer(server);
+
+    const stdoutChunks: string[] = [];
+    const stderrChunks: string[] = [];
+    const stdout = new Writable({
+      write(chunk, _enc, cb) {
+        stdoutChunks.push(chunk.toString());
+        cb();
+      },
+    });
+    const stderr = new Writable({
+      write(chunk, _enc, cb) {
+        stderrChunks.push(chunk.toString());
+        cb();
+      },
+    });
+
+    const sb = await createRemoteSandbox(baseUrl);
+    const cmd = await sb.runCommand({ cmd: "echo", args: ["hello"], cwd: "sub", stdout, stderr });
+    expect((cmd as { exitCode: number }).exitCode).toBe(0);
+    expect(commandBody).toMatchObject({ cmd: "echo", args: ["hello"], cwd: "sub", detached: true });
+    expect(stdoutChunks.join("")).toBe("sink-out");
+    expect(stderrChunks.join("")).toBe("sink-err");
+  });
+
+  it("sudo:true rejects deterministically", async () => {
+    const sb = await createRemoteSandbox(baseUrl);
+    await expect(sb.runCommand({ cmd: "echo", args: ["hello"], sudo: true })).rejects.toThrow(
+      /sudo is not supported/,
+    );
   });
 });
 
@@ -309,44 +372,39 @@ describe("C3.T3.3: RemoteSandbox file API (writeFiles/downloadFile/mkDir)", () =
   });
 
   it("downloadFile fetches tar from files:download and extracts locally", async () => {
-    const { execSync } = await import("node:child_process");
-    const { mkdirSync, writeFileSync, rmSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const { tmpdir } = await import("node:os");
-
-    // Build a real tar with one file so the mock can serve it
-    const stage = join(tmpdir(), `test-stage-${Date.now()}`);
-    mkdirSync(stage, { recursive: true });
-    writeFileSync(join(stage, "out.txt"), "downloaded-content");
-    const tarBuf: Buffer = execSync(`tar c -C ${stage} out.txt`);
-    rmSync(stage, { recursive: true, force: true });
-
-    // Seed mock's fileStore via writeFiles (which is the only way to set __last__)
     const sb = await createRemoteSandbox(baseUrl);
-    // Directly seed by calling writeFiles with our fabricated tar
-    // (mock just stores whatever body arrives)
-    await sb.writeFiles([{ path: "out.txt", content: Buffer.from("downloaded-content") }]);
+    await sb.writeFiles([{ path: "nested/out.txt", content: Buffer.from("downloaded-content") }]);
 
     const dst = join(tmpdir(), `test-dst-${Date.now()}`);
-    mkdirSync(dst, { recursive: true });
+    await mkdir(dst, { recursive: true });
     const result = await sb.downloadFile(
-      { path: "out.txt" },
+      { path: "out.txt", cwd: "nested" },
       { path: "out.txt", cwd: dst },
       {
-        mkdirRecursive: false,
+        mkdirRecursive: true,
       },
     );
-    // result should be the absolute path or null
-    expect(result !== null || result === null).toBe(true); // at least no throw
-    rmSync(dst, { recursive: true, force: true });
-
-    // suppress unused var from tar fabrication
-    void tarBuf;
+    expect(typeof result).toBe("string");
+    expect(await readFile(result as string, "utf8")).toBe("downloaded-content");
+    await rm(dst, { recursive: true, force: true });
   });
 
   it("mkDir resolves without throw (delegates to runCommand mkdir)", async () => {
     const sb = await createRemoteSandbox(baseUrl);
     await expect(sb.mkDir("some/dir")).resolves.toBeUndefined();
+  });
+
+  it("writeFiles/downloadFile reject traversal outside sandbox root", async () => {
+    const sb = await createRemoteSandbox(baseUrl);
+    await expect(
+      sb.writeFiles([{ path: "../escape.txt", content: Buffer.from("escape") }]),
+    ).rejects.toThrow(/sandbox root/);
+    await expect(
+      sb.downloadFile(
+        { path: "../escape.txt" },
+        { path: "escape.txt", cwd: join(tmpdir(), `escape-${Date.now()}`) },
+      ),
+    ).rejects.toThrow(/sandbox root/);
   });
 });
 
@@ -366,5 +424,21 @@ describe("C3.T5.4: RemoteSandbox.stop() idempotent (404 acceptable)", () => {
     const sb = await createRemoteSandbox(baseUrl);
     await expect(sb.stop()).resolves.toBeUndefined();
     await expect(sb.stop()).resolves.toBeUndefined();
+  });
+
+  it("kill() forwards the requested signal to sandboxd", async () => {
+    let seenSignal = "";
+    await stopServer(server);
+    server = makeMockServer({
+      onKill: (signal) => {
+        seenSignal = signal;
+      },
+    });
+    baseUrl = await startServer(server);
+
+    const sb = await createRemoteSandbox(baseUrl);
+    const cmd = await sb.runCommand({ cmd: "sh", args: ["-c", "sleep 1"], detached: true });
+    await cmd.kill("SIGKILL");
+    expect(seenSignal).toBe("SIGKILL");
   });
 });
