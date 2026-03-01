@@ -578,44 +578,106 @@ describe("help command", () => {
     const r = await bash.exec("help");
     expect(r.stdout).toBe("custom-help\n");
   });
+
+  // C2.T5.1 / C2.V1 – golden coverage gate: every allPacks command appears exactly once
+  it("help --json covers every allPacks command exactly once with examples (C2.V1)", async () => {
+    const bash = new Bash({ cwd: "/" });
+    const r = await bash.exec("help --json");
+    expect(r.exitCode).toBe(0);
+    const manifests = JSON.parse(r.stdout) as Array<{ name: string; examples: unknown[] }>;
+    const allNames = allPacks.flatMap((p) => p.cmds.map((c) => c.name));
+    // uniqueness: no duplicates
+    const names = manifests.map((m) => m.name);
+    expect(new Set(names).size).toBe(names.length);
+    // coverage: every pack command present
+    for (const name of allNames) expect(names).toContain(name);
+    // each entry has non-empty examples
+    for (const m of manifests) expect(m.examples.length).toBeGreaterThan(0);
+  });
+
+  // C2.V4 – API minimality: help --json schema never includes load fn
+  it("help --json schema is stable: name/synopsis/browser/examples/tags present, load absent (C2.V4)", () => {
+    const manifests = listCommandManifests(allPacks);
+    for (const m of manifests) {
+      expect(typeof m.name).toBe("string");
+      expect(typeof m.synopsis).toBe("string");
+      expect(typeof m.browser).toBe("string");
+      expect(Array.isArray(m.examples)).toBe(true);
+      expect("load" in m).toBe(false);
+    }
+  });
 });
 
 // ── load-count gate (C2.E5, ST.C2.14) ────────────────────────────────────────
 
+/** Traced packs: wraps each manifest.load() to count invocations per command name. */
+function makeTracedPacks(loads: Record<string, number>) {
+  return allPacks.map((p) => ({
+    ...p,
+    cmds: p.cmds.map((m) => ({
+      ...m,
+      load: async () => {
+        loads[m.name] = (loads[m.name] ?? 0) + 1;
+        return m.load();
+      },
+    })),
+  }));
+}
+
+/** Build a fresh Bash with traced packs (clears module-level lazy cache via fresh Map keys). */
+function makeBashWithTracedPacks(loads: Record<string, number>, fs: FsContext) {
+  const traced = makeTracedPacks(loads);
+  const bash = new Bash({ cwd: "/", fs });
+  bash.reg.clear();
+  for (const [k, v] of createRegistryFromPacks(traced)) bash.reg.set(k, v);
+  bash.reg.set("help", createHelpCommand(traced));
+  return bash;
+}
+
 describe("lazy load-count gate", () => {
   it("each command module loads at most once across multiple execs (ST.C2.14)", async () => {
     const loads: Record<string, number> = {};
-    const tracedPacks = allPacks.map((p) => ({
-      ...p,
-      cmds: p.cmds.map((m) => ({
-        ...m,
-        load: async () => {
-          loads[m.name] = (loads[m.name] ?? 0) + 1;
-          return m.load();
-        },
-      })),
-    }));
-    const bash = new Bash({ cwd: "/", fs: memFs({ "/a.txt": "hi" }) });
-    // Monkey-patch registry with traced manifests (re-using createRegistryFromPacks)
-    bash.reg.clear();
-    for (const [k, v] of createRegistryFromPacks(tracedPacks)) bash.reg.set(k, v);
-    bash.reg.set("help", createHelpCommand(tracedPacks));
+    const bash = makeBashWithTracedPacks(loads, memFs({ "/a.txt": "hi" }));
     await bash.exec("cat /a.txt");
     await bash.exec("cat /a.txt");
     await bash.exec("cat /a.txt");
     // cat loaded at most once despite 3 execs
     expect(loads.cat ?? 0).toBeLessThanOrEqual(1);
   });
+
+  // C2.T5.2 / C2.V2 – strict isolation: invoking cat MUST NOT trigger other loaders
+  it("invoking cat never loads unrelated command modules (C2.V2)", async () => {
+    const loads: Record<string, number> = {};
+    const bash = makeBashWithTracedPacks(loads, memFs({ "/a.txt": "hi" }));
+    await bash.exec("cat /a.txt");
+    const otherNames = allPacks
+      .flatMap((p) => p.cmds.map((c) => c.name))
+      .filter((n) => n !== "cat");
+    for (const name of otherNames) {
+      expect(loads[name] ?? 0).toBe(0);
+    }
+  });
 });
 
 // ── cold-start perf smoke (C2.E5, ST.C2.15) ──────────────────────────────────
 
 describe("cold-start perf smoke", () => {
-  it("first exec of cat completes in <500ms (ST.C2.15)", async () => {
+  it("first exec of cat completes in <200ms (ST.C2.15, C2.V2)", async () => {
     const bash = new Bash({ cwd: "/", fs: memFs({ "/a.txt": "hi" }) });
     const t0 = performance.now();
     await bash.exec("cat /a.txt");
     const dt = performance.now() - t0;
-    expect(dt).toBeLessThan(500);
+    expect(dt).toBeLessThan(200);
+  });
+
+  // C2.T5.4 – per-command chunk isolation: at most one loader fires for a single exec
+  // (0 if already cached from earlier test; the isolation test above ensures no OTHERS load)
+  it("single exec loads at most one command chunk (C2.V2 isolation)", async () => {
+    const loads: Record<string, number> = {};
+    const bash = makeBashWithTracedPacks(loads, memFs({ "/a.txt": "hi" }));
+    await bash.exec("cat /a.txt");
+    const totalLoads = Object.values(loads).reduce((s, n) => s + n, 0);
+    // ≤1: 0 if module-level cache already warm; 1 on first cold load
+    expect(totalLoads).toBeLessThanOrEqual(1);
   });
 });

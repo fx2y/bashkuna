@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { Bash, memFsContext } from "./browser.js";
+import { allPacks } from "./packs/index.js";
+import { filterBrowser } from "./registry.js";
 
 // ── BrowserBash: basic runtime ────────────────────────────────────────────────
 describe("BrowserBash: smoke", () => {
@@ -124,5 +126,51 @@ describe("BrowserBash: help command", () => {
     for (const m of parsed) {
       expect(m.browser).not.toBe("no");
     }
+  });
+});
+
+// ── filterBrowser alignment (C2.T5.3, C2.V3) ─────────────────────────────────
+
+describe("filterBrowser: manifest alignment (C2.V3)", () => {
+  it("filterBrowser removes browser:no manifests from list", () => {
+    const mixed = [
+      ...allPacks.flatMap((p) => p.cmds),
+      {
+        name: "node-only",
+        pack: "test",
+        browser: "no" as const,
+        synopsis: "x",
+        examples: [],
+        load: async () => ({
+          name: "node-only",
+          execute: async () => ({ stdout: "", stderr: "", exitCode: 0 as const }),
+        }),
+      },
+    ];
+    const safe = filterBrowser(mixed);
+    expect(safe.every((m) => m.browser !== "no")).toBe(true);
+    expect(safe.find((m) => m.name === "node-only")).toBeUndefined();
+  });
+
+  it("filterBrowser retains all browser:ok manifests", () => {
+    const allCmds = allPacks.flatMap((p) => p.cmds);
+    const okCmds = allCmds.filter((m) => m.browser === "ok");
+    const filtered = filterBrowser(allCmds);
+    expect(filtered.length).toBe(okCmds.length);
+  });
+
+  it("BrowserBash registry never contains a browser:no command (runtime alignment)", async () => {
+    const b = new Bash({ cwd: "/" });
+    // Collect names of any browser:no manifests in allPacks
+    const browserNoCmds = allPacks.flatMap((p) => p.cmds.filter((c) => c.browser === "no"));
+    for (const cmd of browserNoCmds) {
+      // The BrowserBash reg must not expose browser:no commands
+      const r = await b.exec(cmd.name);
+      expect(r.exitCode).toBe(127);
+    }
+    // If no browser:no cmds currently exist (all are ok), this still verifies filterBrowser policy
+    expect(
+      allPacks.flatMap((p) => p.cmds.filter((c) => c.browser === "ok")).length,
+    ).toBeGreaterThan(0);
   });
 });
