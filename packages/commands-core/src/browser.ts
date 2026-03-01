@@ -5,11 +5,11 @@
  * (ST.C1.07, ST.C1.10, ST.C2.07)
  */
 import type { CommandHandle, ExecOpts, ExecResult } from "@bashkuna/core";
-import { allPacks } from "./packs/index.js";
-import { createRegistryFromPacks, filterBrowser } from "./registry.js";
 import { dispatchScript } from "./dispatch.js";
 import { memFsContext } from "./mem-fs.js";
+import { allPacks } from "./packs/index.js";
 import { parseShell } from "./parse.js";
+import { createHelpCommand, createRegistryFromPacks, filterBrowser } from "./registry.js";
 import { resultToHandle } from "./result-handle.js";
 import type { BashCommand, CommandPack, FsContext } from "./types.js";
 
@@ -51,6 +51,7 @@ export class Bash {
     this._fs = config?.fs ?? memFsContext(config?.files ?? {});
     const packs = resolveBrowserPacks(config?.packs);
     this.cmds = createRegistryFromPacks(packs);
+    this.cmds.set("help", createHelpCommand(packs));
     for (const [n, c] of Object.entries(config?.customCommands ?? {})) this.cmds.set(n, c);
   }
 

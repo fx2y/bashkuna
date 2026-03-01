@@ -96,3 +96,33 @@ describe("memFsContext", () => {
     expect(new TextDecoder().decode(bytes)).toBe("🎉");
   });
 });
+
+// ── help command in browser context (C2.T3.2) ────────────────────────────────
+
+describe("BrowserBash: help command", () => {
+  it("help lists commands without calling loader", async () => {
+    const b = new Bash({ cwd: "/" });
+    const r = await b.exec("help");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("cat");
+  });
+
+  it("help --json emits JSON without load field", async () => {
+    const b = new Bash({ cwd: "/" });
+    const r = await b.exec("help --json");
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.stdout) as Record<string, unknown>[];
+    expect(parsed.length).toBeGreaterThan(0);
+    expect(parsed[0]).not.toHaveProperty("load");
+    expect(parsed[0]).toHaveProperty("browser");
+  });
+
+  it("help only includes browser-safe commands (no 'no' flag)", async () => {
+    const b = new Bash({ cwd: "/" });
+    const r = await b.exec("help --json");
+    const parsed = JSON.parse(r.stdout) as Array<{ browser: string }>;
+    for (const m of parsed) {
+      expect(m.browser).not.toBe("no");
+    }
+  });
+});

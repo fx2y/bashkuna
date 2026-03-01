@@ -1,6 +1,6 @@
 /**
- * Registry utilities: lazy command loader + pack-driven registry builder.
- * Browser-safe (no node: imports). (C2.T1.1, C2.T1.2, ST.C2.04, ST.C2.06, ST.C2.07)
+ * Registry utilities: lazy command loader + pack-driven registry builder + help serializer.
+ * Browser-safe (no node: imports). (C2.T1.1, C2.T1.2, C2.T3.2, C2.T3.3, ST.C2.04, ST.C2.06, ST.C2.07, ST.C2.13)
  */
 import type { BashCommand, BashCommandContext, CommandManifest, CommandPack } from "./types.js";
 
@@ -48,3 +48,30 @@ export const createRegistryFromPacks = (
  */
 export const filterBrowser = (cmds: CommandManifest[]): CommandManifest[] =>
   cmds.filter((c) => c.browser !== "no");
+
+// ── Help utilities (C2.T3.2, C2.T3.3, ST.C2.13) ─────────────────────────────
+
+/** Manifests for all commands in packs, stripping the lazy `load` function. Pure serialization. */
+export const listCommandManifests = (packs: CommandPack[]): Omit<CommandManifest, "load">[] =>
+  packs.flatMap((p) => p.cmds.map(({ load: _l, ...m }) => m));
+
+/** Serialize manifests to JSON string. Never invokes any loader. (ST.C2.13) */
+export const helpJson = (packs: CommandPack[]): string =>
+  JSON.stringify(listCommandManifests(packs));
+
+/**
+ * Create the built-in `help` command closed over the given packs.
+ * `help --json` → JSON manifest array (no load fns).
+ * `help` → name\tsynopsis per line.
+ * Installed by Bash/BrowserBash ctors BEFORE customCommands so it is overrideable.
+ */
+export const createHelpCommand =
+  (packs: CommandPack[]): BashCommand =>
+  async (ctx: BashCommandContext) => {
+    const manifests = listCommandManifests(packs);
+    if (ctx.args.includes("--json")) {
+      return { stdout: `${JSON.stringify(manifests)}\n`, stderr: "", exitCode: 0 };
+    }
+    const text = `${manifests.map((m) => `${m.name}\t${m.synopsis}`).join("\n")}\n`;
+    return { stdout: text, stderr: "", exitCode: 0 };
+  };

@@ -138,6 +138,9 @@ importers:
 
   packages/studio:
     dependencies:
+      '@bashkuna/commands-core':
+        specifier: workspace:*
+        version: link:../commands-core
       '@bashkuna/core':
         specifier: workspace:*
         version: link:../core

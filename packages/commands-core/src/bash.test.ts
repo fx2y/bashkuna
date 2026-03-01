@@ -4,10 +4,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Bash } from "./bash.js";
 import { nodeFsContext } from "./fs-node.js";
-import { readInputFilesBytes, readInputFilesText } from "./io.js";
-import { parseShell } from "./parse.js";
-import { allPacks } from "./packs/index.js";
 import * as api from "./index.js";
+import { readInputFilesBytes, readInputFilesText } from "./io.js";
+import { allPacks } from "./packs/index.js";
+import { parseShell } from "./parse.js";
+import {
+  createHelpCommand,
+  createRegistryFromPacks,
+  helpJson,
+  listCommandManifests,
+} from "./registry.js";
 import type { FileStat, FsContext } from "./types.js";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -505,7 +511,9 @@ describe("@bashkuna/commands-core API surface", () => {
         "createLazyCommand",
         "createRegistryFromPacks",
         "filterBrowser",
+        "helpJson",
         "jqCommand",
+        "listCommandManifests",
         "lsCommand",
         "memFsContext",
         "nodeFsContext",
@@ -517,5 +525,97 @@ describe("@bashkuna/commands-core API surface", () => {
         "stringsCommand",
       ]
     `);
+  });
+});
+
+// ── help command (C2.T3.2, ST.C2.13) ─────────────────────────────────────────
+
+describe("help command", () => {
+  it("help (no args) lists name\\tsynopsis per line", async () => {
+    const bash = new Bash({ cwd: "/" });
+    const r = await bash.exec("help");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("cat");
+    expect(r.stdout).toContain("ls");
+  });
+
+  it("help --json emits valid JSON manifest array without load field", async () => {
+    const bash = new Bash({ cwd: "/" });
+    const r = await bash.exec("help --json");
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.stdout) as unknown[];
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(parsed.length).toBeGreaterThan(0);
+    for (const m of parsed as Record<string, unknown>[]) {
+      expect(m).toHaveProperty("name");
+      expect(m).toHaveProperty("synopsis");
+      expect(m).toHaveProperty("browser");
+      expect(m).not.toHaveProperty("load");
+    }
+  });
+
+  it("listCommandManifests returns metadata without load fn", () => {
+    const manifests = listCommandManifests(allPacks);
+    expect(manifests.length).toBeGreaterThan(0);
+    for (const m of manifests) {
+      expect("load" in m).toBe(false);
+      expect(typeof m.synopsis).toBe("string");
+      expect(m.examples.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("helpJson is pure JSON serialization of listCommandManifests", () => {
+    const json = helpJson(allPacks);
+    const parsed = JSON.parse(json) as unknown[];
+    expect(parsed).toEqual(listCommandManifests(allPacks));
+  });
+
+  it("customCommand can override help", async () => {
+    const bash = new Bash({
+      customCommands: { help: async () => ({ stdout: "custom-help\n", stderr: "", exitCode: 0 }) },
+      cwd: "/",
+    });
+    const r = await bash.exec("help");
+    expect(r.stdout).toBe("custom-help\n");
+  });
+});
+
+// ── load-count gate (C2.E5, ST.C2.14) ────────────────────────────────────────
+
+describe("lazy load-count gate", () => {
+  it("each command module loads at most once across multiple execs (ST.C2.14)", async () => {
+    const loads: Record<string, number> = {};
+    const tracedPacks = allPacks.map((p) => ({
+      ...p,
+      cmds: p.cmds.map((m) => ({
+        ...m,
+        load: async () => {
+          loads[m.name] = (loads[m.name] ?? 0) + 1;
+          return m.load();
+        },
+      })),
+    }));
+    const bash = new Bash({ cwd: "/", fs: memFs({ "/a.txt": "hi" }) });
+    // Monkey-patch registry with traced manifests (re-using createRegistryFromPacks)
+    bash.reg.clear();
+    for (const [k, v] of createRegistryFromPacks(tracedPacks)) bash.reg.set(k, v);
+    bash.reg.set("help", createHelpCommand(tracedPacks));
+    await bash.exec("cat /a.txt");
+    await bash.exec("cat /a.txt");
+    await bash.exec("cat /a.txt");
+    // cat loaded at most once despite 3 execs
+    expect(loads.cat ?? 0).toBeLessThanOrEqual(1);
+  });
+});
+
+// ── cold-start perf smoke (C2.E5, ST.C2.15) ──────────────────────────────────
+
+describe("cold-start perf smoke", () => {
+  it("first exec of cat completes in <500ms (ST.C2.15)", async () => {
+    const bash = new Bash({ cwd: "/", fs: memFs({ "/a.txt": "hi" }) });
+    const t0 = performance.now();
+    await bash.exec("cat /a.txt");
+    const dt = performance.now() - t0;
+    expect(dt).toBeLessThan(500);
   });
 });

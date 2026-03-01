@@ -190,9 +190,23 @@ echo ok > .policy-scripts.ok
 sources = ["package.json", "packages/*/package.json", ".codex/rules/mise.md", "AGENTS.md"]
 outputs = [".policy-scripts.ok"]
 
+# ── test:c2 ─────────────────────────────────────────────────────────────────
+[tasks."test:c2"]
+description = "C2 contract tests: help JSON, load-count gate, perf smoke (C2.E5, ST.C2.17)"
+depends = ["build"]
+run = """
+pnpm -C packages/commands-core exec vitest run
+echo ok > .test-c2.ok
+"""
+sources = [
+  "packages/commands-core/src/**/*.ts",
+  "packages/commands-core/dist/**/*.js",
+]
+outputs = [".test-c2.ok"]
+
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs"
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs+test:c2"
 depends = [
   "fmt",
   "lint",
@@ -204,6 +218,7 @@ depends = [
   "bundlecheck:commands-browser",
   "policy:scripts",
   "policy:packs",
+  "test:c2",
 ]
 run = """
 echo VERIFY_FAST_OK
@@ -220,6 +235,7 @@ sources = [
   ".bundlecheck-commands-browser.ok",
   ".policy-scripts.ok",
   ".policy-packs.ok",
+  ".test-c2.ok",
 ]
 outputs = [".verify-fast.ok"]
 
