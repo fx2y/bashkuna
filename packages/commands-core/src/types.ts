@@ -1,5 +1,39 @@
 import type { ExecResult } from "@bashkuna/core";
 
+// ── Pack model (C2.T0.1) ──────────────────────────────────────────────────────
+
+/** Browser compatibility flag for a command. "ok"=safe in browser; "no"=Node-only. */
+export type BrowserFlag = "ok" | "no";
+
+/** Metadata + lazy loader for a single command inside a pack. */
+export interface CommandManifest {
+  /** Command name (e.g. "cat"). Must be unique across all loaded packs. */
+  name: string;
+  /** Pack id this command belongs to (e.g. "core-io"). */
+  pack: string;
+  /** Browser safety flag. */
+  browser: BrowserFlag;
+  /** Short usage string. */
+  synopsis: string;
+  /** Runnable example strings. */
+  examples: string[];
+  tags?: string[];
+  requires?: string[];
+  provides?: string[];
+  /** Literal dynamic import returning the command's execute function. */
+  load: () => Promise<{ name: string; execute: BashCommand }>;
+}
+
+/** A bundle of related CommandManifests. */
+export interface CommandPack {
+  /** Unique pack identifier. */
+  id: string;
+  version: string;
+  cmds: CommandManifest[];
+}
+
+// ── FS / command context ──────────────────────────────────────────────────────
+
 /** File stat metadata for ls/classify. */
 export interface FileStat {
   isDirectory: boolean;
@@ -54,4 +88,13 @@ export interface BashConfig {
    * If omitted, unregistered commands return exitCode 127.
    */
   runner?: import("@bashkuna/core").Runner;
+  /**
+   * Pack IDs to load. Defaults to all built-in packs.
+   * Pass [] to start with an empty registry.
+   */
+  packs?: string[];
+  /**
+   * Custom commands merged on top of pack registry. Custom wins on name collision.
+   */
+  customCommands?: Record<string, BashCommand>;
 }

@@ -6,6 +6,8 @@ import { Bash } from "./bash.js";
 import { nodeFsContext } from "./fs-node.js";
 import { readInputFilesBytes, readInputFilesText } from "./io.js";
 import { parseShell } from "./parse.js";
+import { allPacks } from "./packs/index.js";
+import * as api from "./index.js";
 import type { FileStat, FsContext } from "./types.js";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -460,5 +462,60 @@ describe("nodeFsContext", () => {
     const r = await bash.exec(`ls -F ${join(dir, "link")}`);
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe(`${join(dir, "link")}@\n`);
+  });
+});
+
+// ── Pack model (C2.E0) ────────────────────────────────────────────────────────
+
+describe("pack model", () => {
+  it("manifest names unique across all packs (C2.T0.3)", () => {
+    const names = allPacks.flatMap((p) => p.cmds.map((c) => c.name));
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("packs config selects subset (C2.E2)", async () => {
+    const bash = new Bash({ packs: ["core-io"], cwd: "/" });
+    const r = await bash.exec("cat /dev/null");
+    expect(r.exitCode).toBe(0);
+  });
+
+  it("packs:[] yields empty registry; unknown cmd returns 127 (C2.E2)", async () => {
+    const bash = new Bash({ packs: [], cwd: "/" });
+    const r = await bash.exec("cat /a.txt");
+    expect(r.exitCode).toBe(127);
+  });
+
+  it("customCommands override pack commands (C2.E2 precedence)", async () => {
+    const customCat = async () => ({ stdout: "custom", stderr: "", exitCode: 0 as const });
+    const bash = new Bash({ customCommands: { cat: customCat }, cwd: "/" });
+    const r = await bash.exec("cat anything");
+    expect(r.stdout).toBe("custom");
+  });
+});
+
+// ── API surface lock (C2.E2, ST.C2.12) ────────────────────────────────────────
+
+describe("@bashkuna/commands-core API surface", () => {
+  it("exported keys match snapshot", () => {
+    expect(Object.keys(api).sort()).toMatchInlineSnapshot(`
+      [
+        "Bash",
+        "base64Command",
+        "catCommand",
+        "createLazyCommand",
+        "createRegistryFromPacks",
+        "filterBrowser",
+        "jqCommand",
+        "lsCommand",
+        "memFsContext",
+        "nodeFsContext",
+        "parseShell",
+        "readFileText",
+        "readInputFilesBytes",
+        "readInputFilesText",
+        "registerBuiltins",
+        "stringsCommand",
+      ]
+    `);
   });
 });

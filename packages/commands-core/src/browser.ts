@@ -1,15 +1,17 @@
 /**
  * Browser-safe Bash runtime. Zero node: imports, no process.cwd(), no Buffer.
  * Uses memFsContext (virtual FS) by default; inject custom FsContext via config.fs.
- * (ST.C1.07, ST.C1.10)
+ * Registry built from CommandPacks (lazy loaded); browser:"no" commands excluded.
+ * (ST.C1.07, ST.C1.10, ST.C2.07)
  */
 import type { CommandHandle, ExecOpts, ExecResult } from "@bashkuna/core";
-import { registerBuiltins } from "./commands/index.js";
+import { allPacks } from "./packs/index.js";
+import { createRegistryFromPacks, filterBrowser } from "./registry.js";
 import { dispatchScript } from "./dispatch.js";
 import { memFsContext } from "./mem-fs.js";
 import { parseShell } from "./parse.js";
 import { resultToHandle } from "./result-handle.js";
-import type { BashCommand, FsContext } from "./types.js";
+import type { BashCommand, CommandPack, FsContext } from "./types.js";
 
 export interface BrowserBashConfig {
   /** Virtual filesystem seed: absolute path → UTF-8 content. Dirs auto-inferred. */
@@ -18,6 +20,21 @@ export interface BrowserBashConfig {
   cwd?: string;
   /** Custom FsContext. If provided, `files` is ignored. */
   fs?: FsContext;
+  /**
+   * Pack IDs to load. Defaults to all browser-safe built-in packs.
+   * Pass [] to start with an empty registry.
+   */
+  packs?: string[];
+  /**
+   * Custom commands merged on top of pack registry. Custom wins on name collision.
+   */
+  customCommands?: Record<string, BashCommand>;
+}
+
+/** Resolve pack IDs → CommandPack[]; filter to browser-safe cmds only. */
+function resolveBrowserPacks(ids?: string[]): CommandPack[] {
+  const base = ids === undefined ? allPacks : allPacks.filter((p) => ids.includes(p.id));
+  return base.map((p) => ({ ...p, cmds: filterBrowser(p.cmds) }));
 }
 
 /**
@@ -30,10 +47,11 @@ export class Bash {
   private readonly _cwd: string;
 
   constructor(config?: BrowserBashConfig) {
-    this.cmds = new Map();
     this._cwd = config?.cwd ?? "/";
     this._fs = config?.fs ?? memFsContext(config?.files ?? {});
-    registerBuiltins(this.cmds);
+    const packs = resolveBrowserPacks(config?.packs);
+    this.cmds = createRegistryFromPacks(packs);
+    for (const [n, c] of Object.entries(config?.customCommands ?? {})) this.cmds.set(n, c);
   }
 
   /** Expose registry for custom command registration. */

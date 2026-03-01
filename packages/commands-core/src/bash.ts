@@ -1,15 +1,22 @@
 import type { CommandHandle, ExecOpts, ExecResult } from "@bashkuna/core";
-import { registerBuiltins } from "./commands/index.js";
+import { allPacks } from "./packs/index.js";
+import { createRegistryFromPacks } from "./registry.js";
 import { dispatchScript } from "./dispatch.js";
 import { nodeFsContext } from "./fs-node.js";
 import { parseShell } from "./parse.js";
 import { resultToHandle } from "./result-handle.js";
-import type { BashCommand, BashConfig, FsContext } from "./types.js";
+import type { BashCommand, BashConfig, CommandPack, FsContext } from "./types.js";
+
+/** Resolve pack IDs to CommandPack instances. Undefined → all built-in packs. */
+function resolvePacks(ids?: string[]): CommandPack[] {
+  if (ids === undefined) return allPacks;
+  return allPacks.filter((p) => ids.includes(p.id));
+}
 
 /**
  * Bash: pure-TS command runtime with optional OS fallthrough.
- * Registry-based dispatch: registered BashCommands execute in-process (no child_process).
- * Unknown commands fall through to `config.runner` (e.g. LocalRunner) or return exitCode 127.
+ * Registry built from CommandPacks (lazy loaded). Custom commands override pack commands.
+ * Unknown commands fall through to `config.runner` or return exitCode 127.
  * Implements Runner: usable anywhere a Runner is expected. (ST.C0.02)
  */
 export class Bash {
@@ -19,11 +26,12 @@ export class Bash {
   private readonly _cwd: string;
 
   constructor(config?: BashConfig) {
-    this.cmds = new Map();
     this.fallRunner = config?.runner;
     this._cwd = config?.cwd ?? process.cwd();
     this._fs = config?.fs ?? nodeFsContext(this._cwd);
-    registerBuiltins(this.cmds);
+    const packs = resolvePacks(config?.packs);
+    this.cmds = createRegistryFromPacks(packs);
+    for (const [n, c] of Object.entries(config?.customCommands ?? {})) this.cmds.set(n, c);
   }
 
   /** Expose registry for custom command registration. */

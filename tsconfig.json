@@ -21,7 +21,8 @@
       "@bashkuna/sandboxd": ["./packages/sandboxd/src/index.ts"],
       "@bashkuna/commands-wasm": ["./packages/commands-wasm/src/index.ts"],
       "@bashkuna/commands-core": ["./packages/commands-core/src/index.ts"],
-      "@bashkuna/commands-core/browser": ["./packages/commands-core/src/browser.ts"]
+      "@bashkuna/commands-core/browser": ["./packages/commands-core/src/browser.ts"],
+      "@bashkuna/commands-core/packs": ["./packages/commands-core/src/packs/index.ts"]
     }
   }
 }

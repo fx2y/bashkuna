@@ -11,4 +11,14 @@ export {
   stringsCommand,
   lsCommand,
 } from "./commands/index.js";
-export type { BashCommand, BashCommandContext, BashConfig, FsContext, FileStat } from "./types.js";
+export { createLazyCommand, createRegistryFromPacks, filterBrowser } from "./registry.js";
+export type {
+  BashCommand,
+  BashCommandContext,
+  BashConfig,
+  FsContext,
+  FileStat,
+  CommandManifest,
+  CommandPack,
+  BrowserFlag,
+} from "./types.js";

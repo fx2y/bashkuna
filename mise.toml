@@ -150,6 +150,18 @@ echo ok > .bundlecheck-commands-browser.ok
 sources = ["packages/commands-core/src/browser.ts", "packages/commands-core/src/mem-fs.ts", "packages/commands-core/src/commands/**/*.ts"]
 outputs = [".bundlecheck-commands-browser.ok"]
 
+# ── policy:packs ─────────────────────────────────────────────────────────────
+[tasks."policy:packs"]
+description = "policy gate: pack loader declarations must use literal import paths (C2.T1.3)"
+run = """
+if rg -n 'import\\(\\s*[^"]' packages/commands-core/src/packs; then
+  echo "ERROR: non-literal import path detected in packs/" && exit 1
+fi
+echo ok > .policy-packs.ok
+"""
+sources = ["packages/commands-core/src/packs/**/*.ts"]
+outputs = [".policy-packs.ok"]
+
 # ── policy:scripts ───────────────────────────────────────────────────────────
 [tasks."policy:scripts"]
 description = "policy gate: root scripts are mise proxies; workspace scripts are leaf commands"
@@ -180,7 +192,7 @@ outputs = [".policy-scripts.ok"]
 
 # ── verify:fast ──────────────────────────────────────────────────────────────
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser"
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+policy:packs"
 depends = [
   "fmt",
   "lint",
@@ -191,6 +203,7 @@ depends = [
   "bundlecheck:core",
   "bundlecheck:commands-browser",
   "policy:scripts",
+  "policy:packs",
 ]
 run = """
 echo VERIFY_FAST_OK
@@ -206,6 +219,7 @@ sources = [
   ".bundlecheck-core.ok",
   ".bundlecheck-commands-browser.ok",
   ".policy-scripts.ok",
+  ".policy-packs.ok",
 ]
 outputs = [".verify-fast.ok"]
 
