@@ -4,9 +4,9 @@ import type { BashCommand, FileStat } from "../types.js";
 const ok = (stdout: string): ExecResult => ({ stdout, stderr: "", exitCode: 0 });
 const err = (stderr: string, exitCode = 1): ExecResult => ({ stdout: "", stderr, exitCode });
 
-/** Return the -F classify suffix for a stat result. (ST.C1.06) */
+/** Return the -F classify suffix for a stat result. (ST.C1.06) Symlink checked before dir. */
 const suffix = (st: FileStat): string =>
-  st.isDirectory ? "/" : st.isSymbolicLink ? "@" : st.mode & 0o111 ? "*" : "";
+  st.isSymbolicLink ? "@" : st.isDirectory ? "/" : st.mode & 0o111 ? "*" : "";
 const formatTarget = (target: string, st: FileStat, classify: boolean): string =>
   classify ? `${target}${suffix(st)}\n` : `${target}\n`;
 

@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -451,5 +451,14 @@ describe("nodeFsContext", () => {
     const st = await fs.stat(join(dir, "f.txt"));
     expect(st.isDirectory).toBe(false);
     expect(st.isSymbolicLink).toBe(false);
+  });
+
+  it("ls -F detects real symlinks via nodeFsContext (C4.H1.2)", async () => {
+    await writeFile(join(dir, "target.txt"), "content", "utf8");
+    await symlink(join(dir, "target.txt"), join(dir, "link"));
+    const bash = new Bash({ fs: nodeFsContext(dir), cwd: dir });
+    const r = await bash.exec(`ls -F ${join(dir, "link")}`);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toBe(`${join(dir, "link")}@\n`);
   });
 });

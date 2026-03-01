@@ -2,9 +2,8 @@
 paths: ["biome.json", "vitest.config.ts", "packages/**/*.test.ts"]
 ---
 # TOOLING CONTRACT
-
-- **Fmt/Lint:** `biome` at workspace root. No ESLint/Prettier. Exec via `pnpm dlx biome` or workspace script.
-- **Vitest Matrix:** Pinned `^4.0.0` workspace-wide. DevDeps inherit via `*`.
-- **Stub Policy:** Any package lacking tests MUST enforce `passWithNoTests: true` in vitest config to prevent `exit 1` cascade during `pnpm -r test:unit`.
-- **Conformance:** Test suites are abstracted to `conformance-testkit`. Provider implementations run against this matrix. Local provider uses `conformance[local]`.
-- **Provider Capability:** Conformance provider matrix must declare capability (`full|stub|skip`) explicitly; required CI providers must be `full` or fail fast.
+- **Lint/Fmt:** `biome` root-only. 0 ESLint/Prettier.
+- **Test Matrix:** `vitest` ^4.0.0. `passWithNoTests: true` mandatory on untested pkgs.
+- **Isolation:** Parallel tests via `memFs`. OS parity gaps (symlinks) require explicit integration tests (`nodeFsContext`).
+- **Conformance:** Matrix driven. CI targets MUST declare `full` capability & pass local/docker suites.
+- **API Lock:** `toMatchInlineSnapshot` on sorted `Object.keys()` to lock exports minimalities.

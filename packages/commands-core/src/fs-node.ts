@@ -1,4 +1,4 @@
-import { readFile, readdir, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { FileStat, FsContext } from "./types.js";
 
@@ -15,12 +15,16 @@ export function nodeFsContext(cwd: string): FsContext {
       return new Uint8Array(buf);
     },
     async stat(path: string): Promise<FileStat> {
-      const s = await stat(abs(path));
-      return {
-        isDirectory: s.isDirectory(),
-        isSymbolicLink: s.isSymbolicLink(),
-        mode: s.mode,
-      };
+      const lst = await lstat(abs(path));
+      if (lst.isSymbolicLink()) {
+        try {
+          const st = await stat(abs(path));
+          return { isDirectory: st.isDirectory(), isSymbolicLink: true, mode: lst.mode };
+        } catch {
+          return { isDirectory: false, isSymbolicLink: true, mode: lst.mode };
+        }
+      }
+      return { isDirectory: lst.isDirectory(), isSymbolicLink: false, mode: lst.mode };
     },
     async readdir(path: string): Promise<string[]> {
       return readdir(abs(path));
