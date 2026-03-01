@@ -14,6 +14,11 @@ export type {
   CommandContext,
   Command,
   MissingHook,
+  // C3 contract uplift: Vercel-shape ISandbox/ICommand
+  LogEntry,
+  IRunCommandParams,
+  ICommand,
+  ISandbox,
 } from "./types.js";
 export { createDispatcher, chainMissing, notFound } from "./dispatcher.js";
 

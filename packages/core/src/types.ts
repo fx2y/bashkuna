@@ -82,3 +82,68 @@ export interface Sandbox {
 export interface SandboxProvider {
   create(): Promise<Sandbox>;
 }
+
+// ── C3 Contract uplift: Vercel-shape ISandbox/ICommand ──────────────────────
+
+/** Structured log entry emitted by ICommand.logs(). Mirrors Vercel SDK LogEntry. */
+export type LogEntry = { stream: "stdout" | "stderr"; data: string };
+
+/** Object-form params for ISandbox.runCommand() overload (C3.T0.2 shim). */
+export interface IRunCommandParams {
+  cmd: string;
+  args?: string[];
+  cwd?: string;
+  env?: Record<string, string>;
+  sudo?: boolean;
+  /** If true, return ICommand immediately without awaiting completion. */
+  detached?: boolean;
+  stdout?: NodeJS.WritableStream;
+  stderr?: NodeJS.WritableStream;
+  signal?: AbortSignal;
+}
+
+/**
+ * Rich command handle. Mirrors Vercel Sandbox SDK Command interface.
+ * logs() yields structured {stream,data} entries; wait() returns this+exitCode.
+ */
+export interface ICommand {
+  readonly cmdId: string;
+  readonly cwd: string;
+  readonly startedAt: number;
+  logs(opts?: { signal?: AbortSignal }): AsyncGenerator<LogEntry, void, void>;
+  wait(opts?: { signal?: AbortSignal }): Promise<ICommand & { exitCode: number }>;
+  stdout(opts?: { signal?: AbortSignal }): Promise<string>;
+  stderr(opts?: { signal?: AbortSignal }): Promise<string>;
+  output(s: "stdout" | "stderr" | "both", opts?: { signal?: AbortSignal }): Promise<string>;
+  kill(signal?: "SIGTERM" | "SIGKILL", opts?: { abortSignal?: AbortSignal }): Promise<void>;
+}
+
+/**
+ * Full sandbox contract. Mirrors Vercel Sandbox SDK ISandbox shape.
+ * runCommand() supports string overload (positional) and object overload (IRunCommandParams).
+ */
+export interface ISandbox {
+  readonly sandboxId: string;
+  /** String overload (positional args, always non-detached). */
+  runCommand(
+    cmd: string,
+    args?: string[],
+    opts?: { signal?: AbortSignal },
+  ): Promise<ICommand & { exitCode: number }>;
+  /** Object overload: detached:true returns live ICommand; else returns ICommand+exitCode. */
+  runCommand(p: IRunCommandParams): Promise<ICommand | (ICommand & { exitCode: number })>;
+  mkDir(path: string, opts?: { signal?: AbortSignal }): Promise<void>;
+  writeFiles(
+    files: { path: string; content: Buffer }[],
+    opts?: { signal?: AbortSignal },
+  ): Promise<void>;
+  downloadFile(
+    src: { path: string; cwd?: string },
+    dst: { path: string; cwd?: string },
+    opts?: { mkdirRecursive?: boolean; signal?: AbortSignal },
+  ): Promise<string | null>;
+  /** Returns http://127.0.0.1:${mappedPort}; throws if port not declared at create. */
+  domain(p: number): string;
+  stop(opts?: { blocking?: boolean }): Promise<void>;
+  extendTimeout(ms: number): Promise<void>;
+}
