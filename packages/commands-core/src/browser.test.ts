@@ -133,6 +133,46 @@ describe("BrowserBash: help command", () => {
       expect(m.browser).not.toBe("no");
     }
   });
+
+  it("help --json reflects attach/detach while pruning browser:no (C4.T0.4)", async () => {
+    const b = new Bash({ packs: [], cwd: "/" });
+    const has = async (name: string) =>
+      (JSON.parse((await b.exec("help --json")).stdout) as Array<{ name: string }>).some(
+        (m) => m.name === name,
+      );
+    b.attachPack({
+      id: "wasm",
+      version: "1",
+      cmds: [
+        {
+          name: "python3",
+          pack: "wasm",
+          browser: "ok",
+          synopsis: "python",
+          examples: ["python3 -c 'print(1)'"],
+          load: async () => ({
+            name: "python3",
+            execute: async () => ({ stdout: "1\n", stderr: "", exitCode: 0 }),
+          }),
+        },
+        {
+          name: "node-only",
+          pack: "wasm",
+          browser: "no",
+          synopsis: "node only",
+          examples: ["node-only"],
+          load: async () => ({
+            name: "node-only",
+            execute: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+          }),
+        },
+      ],
+    });
+    expect(await has("python3")).toBe(true);
+    expect(await has("node-only")).toBe(false);
+    b.detachPack("wasm");
+    expect(await has("python3")).toBe(false);
+  });
 });
 
 // ── filterBrowser alignment (C2.T5.3, C2.V3) ─────────────────────────────────

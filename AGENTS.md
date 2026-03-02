@@ -1,13 +1,16 @@
-# BASHKUNA: POLICY & INVARIANTS
-**ARCH:** ESM/NodeNext TS monorepo(pnpm). 0-dep core logic.
-**ORCH:** `mise` strict DAG (parallel default). NPM scripts proxy `mise run` ONLY. Cache 100% req.
-**SEC:** FNOX ONLY. 0 `.env`. Graceful bypass via `MISE_ENV=ci`.
-**QA:** `vitest` ^4. `biome` fmt/lint. API locked (inline snapshots). `passWithNoTests:true`. Conformance matrix requires `full` capability.
-**COMPOUNDING:** EVERY fix MUST yield `.codex/rules/*` invariant + CI regression test. 0 undocumented fixes.
+# BASHKUNA: POLICY, INVARIANTS & HANDOFF
+**MISSION:** Compounding velocity via strict invariants, zero-trust dependencies, and deterministic gating. Anticipate future iterations by locking behaviors, not implementations.
+
+**ARCH:** ESM/NodeNext TS monorepo (pnpm). 0-dep pure `core`. Disjoint UI (Vite SPA) vs runtime vs wasm packages.
+**ORCH:** `mise` DAG is absolute truth. Parallel by default. `package.json` scripts = ONLY `mise run` proxies. 100% cache hits required (`.ok` stamps).
+**SEC:** FNOX ONLY. 0 `.env`. `MISE_ENV=ci` bypass. Path traversal hard-fail. `sudo` throws.
+**QA:** `vitest` ^4 (`passWithNoTests:true`). `biome` (0 eslint). API locked via inline snapshots. Full capabilities tested via `local|docker|remote` matrix.
+**STYLE:** Ultra-terse. Pure fns. Append-only buffers. Strict null checks (`!= null`). Classes ONLY for native lifecycle bindings.
+**COMPOUNDING RULE:** 0 undocumented fixes. EVERY bugfix MUST yield a `.codex/rules/*` invariant + CI regression test map.
 
 ## MEMORY HIERARCHY
-Root invariants. Loaded via `.codex/rules/*` (`paths:` to bound context).
-- `@.codex/rules/architecture.md`: Sys design, C2/C3 domain, ISandbox.
-- `@.codex/rules/mise.md`: Orchestration, cache, scripts.
-- `@.codex/rules/tooling.md`: QA, lint, test gates.
-- `@.codex/rules/typescript.md`: Types, ESM, idioms, Invariant↔Test map.
+Loaded via `.codex/rules/*` (`paths:` to bound context).
+- `@.codex/rules/architecture.md`: Sys design, I/O, ISandbox, WASM limits, State, UI patterns.
+- `@.codex/rules/mise.md`: Orchestration, caching, CI/CD gates, scripts.
+- `@.codex/rules/tooling.md`: QA, linting, tests, API locking.
+- `@.codex/rules/typescript.md`: Typings, ESM mechanics, conventions, Invariant↔Test map.

@@ -2,46 +2,16 @@
 paths: ["tsconfig*.json", "packages/**/*.ts", "packages/**/*.tsx"]
 ---
 # TYPESCRIPT, ESM & INVARIANTS
-- **ESM/NodeNext:** Relative imports append `.js`. `paths` map subpaths (`adapters/*`) for 0-build dev. Subpath vitest aliases precede base pkg alias.
-- **Idioms:** Pure fns. Append-only buffers for concurrency (0 destructive array shifts). Classes ONLY for native lifecycle bindings.
-- **Null Safety:** Strict `!= null` for existence. NO implicit falsy coercion for 0/empty strings.
-- **Invariant↔Test Map:**
-  - **Auth/Ext:** Unique manifests, help pure, invalid pack IDs fail-fast, overrides shadow builtins.
-  - **Iso:** Lazy isolated loaders, browser prune matching manifest.
-  - **I/O:** SSE stream/data shapes, exitCode on done, Tar-only transport, paths strictly root-confined (NO traversal).
-  - **Domain:** Explicit domain port mapping.
-  - **Control:** Signal forwarding, sudo deterministic throw, idempotent/terminal stop.
-  - **C4 Invariant↔Test Map (compounding rule, c4t2-bridge-injectable):**
-    - `c4-core-purity` → `bundlecheck:wasm-split` (mise task); checks `packages/core/dist/*.js` for pyodide/sql.js/.wasm tokens.
-    - `c4-worker-only` → `wasm.spec.ts: C4.V4` (Playwright long-task assert: no >50ms task on main thread during sqlite exec).
-    - `c4-indexurl-explicit` → `python3.test.ts` init test passes explicit `indexURL`; `py-worker.mjs` throws on empty indexURL; `sql-worker.js` throws on empty locateFile.
-    - `c4-runtime-mutation` → `bash.test.ts` attach/detach suite (5 tests); `browser.test.ts` filterBrowser prune.
-    - `c4-browser-no-staging` → `wasm.spec.ts: C4.V1+C4.V2` green; `commands-wasm/src/index.ts` manifests have `browser:"ok"`.
-    - `c4t2-no-concurrent-mux` → `worker-host.test.ts` concurrent call rejection + notify stream suite (single inflight host contract).
-  - **C5 Invariant↔Test Map (compounding rule, c5t55-mise-test-c5):**
-    - `c5-browser-bash-not-root` → `studio/tests/smoke.spec.ts` passes build (Vite would error on node:fs import); enforced at build time by Vite externalization.
-    - `c5-sandboxlike-only` → `sandbox-client.ts` exports only `SandboxLike`/`SandboxFactory`; grep `sandbox-client` in src confirms no provider imports leak.
-    - `c5-provider-runtime-registry` → `sandbox-runtime.test.ts` provider capability matrix + `smoke.spec.ts` provider switch lifecycle gate.
-    - `c5-terminal-exitcode-terminal-value` → `terminal-stream.test.ts` preserves generator terminal value; `smoke.spec.ts` run command asserts nonzero exit surfacing.
-    - `c5-vfsbackend-seam` → `vfs-state.tsx` imports only `VfsBackend` type; `ZipBackend` stub exported from `vfs-backend.ts`.
-    - `c5-vfs-save-latest-state` → `smoke.spec.ts C5.V1` edit/save/reload roundtrip persists latest text (`print("persisted")`), preventing stale-save races.
-    - `c5-fsa-parallel-reads` → `vfs-backend.ts _collectEntries` uses promise array + `Promise.all`; no `await` inside loop.
-    - `c5-xterm-loadAddon-before-open` → `TerminalPane.tsx` loadAddon line precedes open line; C5.V3 xterm test (`toBeAttached`) passes.
-    - `c5-wasm-toggle-lazy` → `WasmToggle.tsx` dynamic import; C5.V4 wasm toggle test renders checkboxes.
-    - `c5-mise-playwright-abspath` → `test:c4`/`test:c5`/`test:browser` use `"$PWD/.cache/ms-playwright"`; pnpm -C CWD mismatch does NOT misroute browser lookup.
-    - `c5-vite-preview-only` → all smoke.spec.ts tests use Playwright webServer=`pnpm run preview`; no Node HTTP server path exists.
-    - `c5-editor-lazy` → `smoke.spec.ts C5.V2` (EditorPane loads lazily; editor chunk ≥3MB confirmed separate from 196KB main); Vite build would fail if imported statically.
-    - `c5-monaco-local-assets` → `smoke.spec.ts C5.V2` no-404 test; confirms zero CDN requests; `vite.config.ts monaco({local:true})` is sole enforcement point.
-  - **C6 Invariant↔Test Map (compounding rule, c6-policy-api-semver):**
-    - `c6-defaults-off-wasm` → `bash.test.ts` packs API snapshot (`DEFAULT_PACKS`/`OPTIONAL_PACKS` lock) + `policy:core-only`.
-    - `c6-api-surface-lock` → `core/src/index.test.ts`; `commands-core/src/bash.test.ts` (main+packs entries); `commands-wasm/src/api.test.ts`; all use `toMatchInlineSnapshot`. `policy:api-semver` in `verify:fast`.
-    - `c6-core-budget-cap` → `scripts/check-size.mjs` via `budget:core` mise task (`packages/core/dist/core.js <= 60000B`).
-    - `c6-studio-initial-budget` → `scripts/check-initial-chunk.mjs` via `budget:studio-initial` (`dist/index.html` initial JS graph gzip <= 220000B).
-    - `c6-studio-wasm-manualchunk` → `packages/studio/vite.config.ts` `manualChunks()` + `bundlecheck:studio-wasm-chunk` (requires deferred `wasm-pack-*.js` not in initial HTML graph).
-    - `c6-smoke-matrix` → `test:c6` aggregate (`test:c6:core-only`, `test:c6:studio-no-wasm`, `test:c6:studio-wasm`) + `packages/studio/tests/c6.spec.ts`.
-    - `c6-docs-from-manifests` → `scripts/gen-docs.mjs` uses `renderManifestsToMd(listCommandManifests(allPacks))`; `docgen` mise task; `docs/commands.md` output (scope: docs/manifest rendering path, not IDE action palette).
-    - `c6-heavy-pack-seam` → `PackKind="core"|"heavy"` in `types.ts`; exported from `index.ts`; `OPTIONAL_PACKS` docs contract. No heavy pack in `allPacks`.
-    - `c6-core-only-artifact-free` → `scripts/assert-core-only.mjs` static coupling checks (`core`/`commands-core` pkg deps + `DEFAULT_PACKS` + install task coupling), executed by `policy:core-only`.
-  - **C3 Runtime Stability Map:**
-    - `c3-stopserver-closeall` → `sandbox-remote/src/index.test.ts` + `sandboxd/src/server.test.ts` close-all helper prevents socket leak races.
-    - `c3-runtar-stdin-race` → `sandbox-remote/src/index.ts runTar()` ignores `EPIPE`/`ERR_STREAM_DESTROYED`; validated by `sandbox-remote` suite under `verify:fast`.
+**ESM:** NodeNext. Relative imports MUST append `.js`. `paths` map subpaths (`adapters/*`) for 0-build dev. Subpath vitest aliases precede base pkg alias.
+**IDIOMS:** Pure fns. Append-only buffers (0 array shifts). Strict null (`!= null`). 0 implicit falsy coercion for 0/empty string. Classes ONLY for native lifecycle.
+**NO BROWSER NODE:** UI MUST NOT import root. Studio uses `@bashkuna/commands-core/browser` (build-time enforced).
+
+## INVARIANT↔TEST MAP (Compounding Safety)
+- **Auth/Iso:** Invalid pack IDs fail-fast. Custom overrides shadow builtins. `browser:no` cmds pruned by `filterBrowser`.
+- **C4 (WASM):** `c4-core-purity` ↔ `bundlecheck:wasm-split`, `c4-worker-only` ↔ `wasm.spec.ts C4.V4`, `c4-indexurl-explicit` ↔ init/worker args, `c4-help-surface-live` ↔ attach/detach suite, `c4t2-no-concurrent-mux` ↔ 1 inflight max.
+- **C5 (STUDIO):** `c5-browser-bash-not-root` ↔ Vite build, `c5-terminal-exitcode` ↔ exit code preserved, `c5-vfs-save-latest-state` ↔ `smoke.spec.ts C5.V1`, `c5-editor-lazy` ↔ lazy load check, `c5-monaco-local-assets` ↔ no CDN 404s.
+- **C6 (GOVERNANCE):** `c6-defaults-off-wasm` ↔ `policy:core-only`, `c6-api-surface-lock` ↔ inline snapshots, `c6-core-budget-cap` ↔ `budget:core`, `c6-studio-wasm-manualchunk` ↔ deferred chunk check, `c6-smoke-matrix` ↔ 3 test legs.
+- **C3 (RUNTIME):** `c3-stopserver-closeall` ↔ socket leak prev, `c3-runtar-stdin-race` ↔ ignore EPIPE.
+
+**FUTURE-PROOFING:**
+- Every bugfix MUST map to an invariant here. Unmapped behavior is assumed undefined and prone to regression.

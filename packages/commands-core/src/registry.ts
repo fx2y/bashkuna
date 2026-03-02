@@ -79,18 +79,24 @@ export const renderManifestsToMd = (manifests: Omit<CommandManifest, "load">[]):
 };
 
 /**
- * Create the built-in `help` command closed over the given packs.
- * `help --json` → JSON manifest array (no load fns).
- * `help` → name\tsynopsis per line.
- * Installed by Bash/BrowserBash ctors BEFORE customCommands so it is overrideable.
+ * Build the built-in help command from already-materialized public manifests.
+ * Caller owns freshness policy (e.g. runtime attach/detach refresh).
  */
-export const createHelpCommand =
-  (packs: CommandPack[]): BashCommand =>
+export const createHelpCommandFromManifests =
+  (manifests: Omit<CommandManifest, "load">[]): BashCommand =>
   async (ctx: BashCommandContext) => {
-    const manifests = listCommandManifests(packs);
     if (ctx.args.includes("--json")) {
       return { stdout: `${JSON.stringify(manifests)}\n`, stderr: "", exitCode: 0 };
     }
     const text = `${manifests.map((m) => `${m.name}\t${m.synopsis}`).join("\n")}\n`;
     return { stdout: text, stderr: "", exitCode: 0 };
   };
+
+/**
+ * Create the built-in `help` command closed over the given packs.
+ * `help --json` → JSON manifest array (no load fns).
+ * `help` → name\tsynopsis per line.
+ * Installed by Bash/BrowserBash ctors BEFORE customCommands so it is overrideable.
+ */
+export const createHelpCommand = (packs: CommandPack[]): BashCommand =>
+  createHelpCommandFromManifests(listCommandManifests(packs));

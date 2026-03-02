@@ -1,0 +1,34 @@
+graph TD
+    %% Core & Wasm Runtime (C4)
+    subgraph Core [C4: Wasm Runtime & Core Isolation]
+        Dispatcher --> Registry
+        Registry -.attach/detach.-> WasmPack
+        WasmPack --> WorkerHost
+        WorkerHost --> PyWorker[py-worker.mjs]
+        WorkerHost --> SqlWorker[sql-worker.js]
+        style Dispatcher fill:#2d3436,color:#fff
+        style WasmPack fill:#0984e3,color:#fff
+    end
+
+    %% Studio Ops (C5)
+    subgraph Studio [C5: Studio Ops & Providers]
+        Vite[Vite SPA] --> WasmToggle[Wasm Toggle]
+        WasmToggle -.lazy import.-> WasmPack
+        Vite --> Editor[Monaco Editor]
+        Vite --> Term[Xterm.js]
+        Editor --> FSA[FSA Persistence]
+        Term --> SandboxRuntime[Sandbox Runtime]
+        SandboxRuntime --> ProviderTeardown[Provider Teardown]
+    end
+
+    %% Governance & Policies (C6)
+    subgraph Governance [C6: Immutable Gates]
+        Preflight[Showcase Preflight] --> API[policy:api-semver]
+        API --> Budget[budget:core / initial]
+        Budget --> ChunkCheck[bundlecheck:studio-wasm-chunk]
+        ChunkCheck --> Matrix[C6 Matrix Truth]
+    end
+
+    %% Flow
+    Preflight -.blocks.-> Studio
+    SandboxRuntime --> Dispatcher

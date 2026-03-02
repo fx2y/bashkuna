@@ -789,4 +789,31 @@ describe("Bash attachPack / detachPack", () => {
     bash.detachPack("core-io");
     expect((await bash.exec("cat /dev/null")).exitCode).toBe(127);
   });
+
+  it("help --json reflects attach/detach mutations (C4.T0.3)", async () => {
+    const bash = new Bash({ packs: [], cwd: "/" });
+    const has = async (name: string) =>
+      (JSON.parse((await bash.exec("help --json")).stdout) as Array<{ name: string }>).some(
+        (m) => m.name === name,
+      );
+    expect(await has("python3")).toBe(false);
+    bash.attachPack(makePack("wasm", ["python3"]));
+    expect(await has("python3")).toBe(true);
+    bash.detachPack("wasm");
+    expect(await has("python3")).toBe(false);
+  });
+
+  it("attach/detach does not clobber custom help override (C4.T0.3)", async () => {
+    const bash = new Bash({
+      packs: [],
+      cwd: "/",
+      customCommands: {
+        help: async () => ({ stdout: "custom-help\n", stderr: "", exitCode: 0 }),
+      },
+    });
+    bash.attachPack(makePack("extra", ["greet"]));
+    expect((await bash.exec("help")).stdout).toBe("custom-help\n");
+    bash.detachPack("extra");
+    expect((await bash.exec("help")).stdout).toBe("custom-help\n");
+  });
 });

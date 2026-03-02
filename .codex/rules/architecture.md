@@ -1,48 +1,27 @@
 ---
 paths: ["packages/**/*"]
 ---
-# ARCHITECTURE & DOMAIN
-- **0-Dep/Iso:** Pure JS/`node:*` ONLY. Browser pure JS (`node:`/`process` BANNED).
-- **State/Errors:** Immutable FSMs. Discriminated unions. Algebraic errors (throw ONLY on dev breach; parse=exitCode 2). Use `!= null` (0 is valid `exitCode`).
-- **I/O:** 100% `ctx.fs` seam (memFs/nodeFsContext). `TextEncoder`/`Decoder`, `btoa`/`atob` EXCLUSIVE.
-- **Pack Manifests:** `allPacks` is single source of truth. `load()` requires string literals. `resolvePacks` throws on unknown (NO silent drops). `browser:no` cmds strictly unreachable.
-- **Registry:** `help` pure metadata serialization (0 module loads). `customCommands` override strictly AFTER pack registry build. `_modCache` enforces lazy 1:1 chunk isolation.
-- **ISandbox Contract:** Unified API (`local|remote|docker` capability="full"). `domain(p)` throws if undeclared. Sudo unsupported (throws). `stop()` terminal, idempotent.
-- **Lifecycle:** Detached vs non-detached. `signal` aborts via `kill("SIGTERM")`. Signals explicit across network.
-- **sandboxd (REST/SSE):** POST /sandboxes, POST /cmds (201). SSE logs yield `{stream,data}`; done yields `{exitCode}`. Fetch bodies require `Uint8Array`. HTTP connections proactively closed (EPIPE prevention).
-- **Remote Files:** Tar payload ONLY (`files:write`/`download`). System `tar` binary. Paths 100% sandbox root-confined (traversal strictly rejected).
-- **Tar Child I/O:** `runTar()` stdin close races (`EPIPE`/`ERR_STREAM_DESTROYED`) are non-fatal and MUST be ignored; all other stdin/process errors remain hard failures.
-- **Snapshots:** Copies workdir -> `snapshotId`. Server-scoped registry independent of live sandboxes.
-- **C4 Wasm Laws (invariants for all time):**
-  - c4-core-purity: `@bashkuna/core` and `commands-core` dist MUST have 0 pyodide/sql.js/.wasm tokens. Enforced by `bundlecheck:wasm-split`.
-  - c4-worker-only: wasm eval (pyodide/sql.js) MUST run in worker threads only; never on main thread. Enforced by WorkerHost + C4.V4 long-task check.
-  - c4-indexurl-explicit: `loadPyodide` MUST receive explicit `indexURL`; `initSqlJs` MUST receive explicit `locateFile`. No implicit default derivation from node_modules.
-  - c4-runtime-mutation: `attachPack`/`detachPack` are sole runtime registry mutation API. No other path modifies the registry post-construction.
-  - c4-browser-no-staging: `browser:"no"` manifests MUST NOT appear in `wasmPack.cmds` after C4.V1/V2 ship. Flipped to `"ok"` atomically with browser tests green.
-- **C5 Studio Laws (invariants for all time):**
-  - c5-vite-preview-only: `@bashkuna/studio` is a Vite SPA. No Node HTTP server. Playwright webServer=`pnpm run preview`. Static assets MUST be in `public/` (copied to `dist/` by build).
-  - c5-nls-version-path: NLS placeholder `public/npm/monaco-editor@{VERSION}/min/vs/editor/editor.main.nls.js` is version-pinned. MUST update path on every `monaco-editor` version bump.
-  - c5-monaco-local-assets: Monaco MUST be served from `@tomjs/vite-plugin-monaco-editor` local mode (`monaco({local:true})`). Zero CDN requests for monaco assets allowed. Enforced by C5.V2 smoke test (no 404 + no external CDN URLs).
-  - c5-sqljs-both-wasm: `scripts/copy-sqljs.mjs` MUST copy both `sql-wasm.wasm` AND `sql-wasm-browser.wasm`. `sql-wasm-browser.js` locateFile requests `sql-wasm-browser.wasm` (not `sql-wasm.wasm`). Missing file→Vite SPA fallback returns HTML→wasm magic mismatch.
-  - c5-editor-lazy: `EditorPane` MUST remain a `lazy()` import. Monaco ESM chunk ≥3MB; never include in initial bundle.
-  - c5-spa-fallback-mask: Vite preview returns `index.html` (not 404) for unknown paths. Missing `public/` assets fail silently as wasm/fetch errors—diagnose via Network tab.
-  - c5-browser-bash-not-root: Studio MUST import `Bash` from `@bashkuna/commands-core/browser` NOT root. Root exports `nodeFsContext` (node:fs/promises) → Vite browser build error.
-  - c5-sandboxlike-only: UI NEVER imports provider internals. ONLY `SandboxLike` interface from `sandbox-client.ts`. `runCommand` returns `AsyncGenerator<LogEntry,number,void>`.
-  - c5-provider-runtime-registry: Provider runtime is registry-driven; `local` is full-capability, `docker`/`remote` are explicit stubs. Provider switch MUST stop active sandbox, clear inspector, and scope persisted keys by provider id.
-  - c5-terminal-exitcode-terminal-value: Terminal run path MUST consume async iterator manually and return `done.value` exit code. Calling `gen.return(0)` after `for await` is forbidden (masks nonzero exits).
-  - c5-vfsbackend-seam: `VfsBackend` interface is the ONLY abstraction imported by vfs-state.tsx. `FsaBackend`/`ZipBackend` are implementation details. Enables zip/cloud backends without UI changes.
-  - c5-vfs-save-latest-state: Save path MUST read latest VFS buffer state (ref-backed), never closure-captured snapshots. Prevents Ctrl+S/save races writing stale file content.
-  - c5-fsa-parallel-reads: FSA dir reads MUST collect all `getFile().then(f=>f.text())` promises BEFORE `Promise.all()`. Never `await` inside `forEach`/`for-of` per entry. See `_collectEntries` in `vfs-backend.ts`.
-  - c5-xterm-loadAddon-before-open: `term.loadAddon(fit)` MUST be called BEFORE `term.open(el)`. Reversing order causes `fit()` to throw (addon not attached).
-  - c5-wasm-toggle-lazy: `WasmToggle` MUST `import("@bashkuna/commands-wasm")` dynamically. Never static import in studio bundle (wasm boot cost on every page load).
-  - c5-mise-playwright-abspath: `PLAYWRIGHT_BROWSERS_PATH` in mise tasks MUST be `"$PWD/.cache/ms-playwright"` (absolute). `pnpm -C <pkg>` changes CWD to pkg dir; relative path silently misroutes browser lookup.
-- **C6 Governance Laws (invariants for all time):**
-  - c6-defaults-off-wasm: `DEFAULT_PACKS=["core"]`; wasm+heavy NEVER auto-loaded. `OPTIONAL_PACKS=["wasm","heavy"]` require explicit `attachPack()`. Enforced by packs/index.ts constants + C6.V1 gate.
-  - c6-api-surface-lock: Every public package (`@bashkuna/core`,`commands-core`,`commands-wasm`) MUST have `toMatchInlineSnapshot` on `Object.keys(api).sort()`. Adding exports = update snapshot + bump minor. Removing = major. Enforced by `policy:api-semver` in `verify:fast`.
-  - c6-core-budget-cap: `packages/core/dist/core.js` MUST stay under hard byte cap (60KB). Enforced by `budget:core` (`scripts/check-size.mjs`) in `verify:fast`.
-  - c6-studio-initial-budget: Studio initial module graph from `dist/index.html` MUST stay under gzip cap (220KB), excluding deferred chunks. Enforced by `budget:studio-initial` (`scripts/check-initial-chunk.mjs`).
-  - c6-studio-wasm-manualchunk: Vite MUST emit deferred `wasm-pack-*.js` chunk for commands-wasm/pyodide/sql.js and MUST NOT preload it in initial HTML graph. Enforced by `vite.config.ts manualChunks` + `bundlecheck:studio-wasm-chunk`.
-  - c6-smoke-matrix: C6 matrix MUST run 3 independent legs (`core-only`, `studio-no-wasm`, `studio-wasm`) through single `test:c6` aggregate; no hidden coupling across legs.
-  - c6-docs-from-manifests: `docs/commands.md` is generated ONLY via `mise run docgen` from `listCommandManifests(allPacks)`. Manual edits to docs/commands.md are overwritten on next docgen. Scope is docs/manifest rendering paths only (IDE action palette is intentionally separate UX state).
-  - c6-heavy-pack-seam: `PackKind="core"|"heavy"` in types.ts. Heavy packs MUST use `attachPack()` + declare `PackKind="heavy"`. Never add heavy commands directly to `DEFAULT_PACKS` or `allPacks`.
-  - c6-core-only-artifact-free: Core-only runtime path MUST have no wasm coupling (`@bashkuna/commands-wasm`,`pyodide`,`sql.js`) and install MUST NOT auto-run `wasm-assets`. Enforced by `policy:core-only` static contract checks.
+# ARCHITECTURE, DOMAIN & INVARIANTS
+**CORE:** 0-Dep pure JS/`node:*`. Browser JS pure (0 `node:*`). Single truth `allPacks`. Pack manifests strictly serialized.
+**STATE:** Immutable FSMs. Discriminated unions. Algebraic errors (throw ONLY on dev breach; parse=exitCode 2).
+**I/O:** 100% `ctx.fs` seam (memFs/nodeFsContext). `TextEncoder`/`Decoder`, `btoa`/`atob` EXCLUSIVE.
+**SANDBOX:** `ISandbox` API uniform (`local|remote|docker`). `stop()` is idempotent/terminal. Signals abort via `SIGTERM`.
+**REMOTE:** HTTP REST/SSE. POST `/sandboxes`, `/cmds` (201). SSE streams. Tar payload ONLY (`files:write/download`). Ignore `EPIPE` in `runTar()` stdin.
+
+**WASM (C4/C6):**
+- **c4-core-purity:** 0 pyodide/sql.js refs in core (`bundlecheck:wasm-split`).
+- **c4-worker-only:** Wasm eval in workers ONLY. 0 main thread blocking (C4.V4).
+- **c4-indexurl-explicit:** `loadPyodide`/`initSqlJs` require explicit URL configs.
+- **c6-defaults-off-wasm:** `DEFAULT_PACKS=["core"]`. Wasm via explicit `attachPack()`.
+- **c6-wasm-manualchunk:** Vite defers `wasm-pack-*.js` chunk (0 eager load in `index.html`).
+
+**UI / STUDIO (C5):**
+- **c5-vite-preview-only:** Vite SPA. 0 Node HTTP server. Playwright webServer=`pnpm preview`.
+- **c5-monaco-local-assets:** Local mode ONLY (`monaco({local:true})`). 0 external CDNs. Editor is `lazy()` loaded.
+- **c5-provider-runtime-registry:** Provider (`local|docker|remote`) switch stops active sandbox, clears inspector, scopes persistent keys.
+- **c5-vfs-save-latest-state:** FSA save path reads ref-backed VFS text, NEVER closure snapshots. Parallel reads collect `text()` before `Promise.all()`.
+- **c5-terminal-exitcode:** Generator consumption MUST read `done.value` for exit codes.
+
+**FUTURE-PROOFING:**
+- APIs must be append-only or bump semver. Decouple capability boundaries (`VfsBackend` seam) proactively.
+- Never trust UI state; `help` pure metadata serialization drives truth.

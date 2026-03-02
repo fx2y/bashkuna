@@ -260,6 +260,21 @@ sources = [
 ]
 outputs = [".policy-playwright-install.ok"]
 
+[tasks."policy:no-mock-gate"]
+description = "policy gate: no-mock showcase/verify tasks remain wired with required deps"
+run = """
+node --test ./mise-tasks/no-mock-gate.test.mjs
+echo ok > .policy-no-mock-gate.ok
+"""
+sources = [
+  "mise.toml",
+  "mise-tasks/no-mock-gate.test.mjs",
+  "packages/studio/playwright.config.ts",
+  "scripts/preflight-showcase.mjs",
+  ".codex/rules/mise.md",
+]
+outputs = [".policy-no-mock-gate.ok"]
+
 # ── policy:api-semver ────────────────────────────────────────────────────────
 [tasks."policy:api-semver"]
 description = "C6.T1.3: every public package has toMatchInlineSnapshot API lock; breaks fail CI (ST.C6.03)"
@@ -422,7 +437,7 @@ description = "C4 wasm e2e: python browser gate (C4.V1), sqlite browser gate (C4
 depends = ["build:studio", "wasm-assets", "bundlecheck:wasm-split"]
 run = """
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/wasm.spec.ts
+PLAYWRIGHT_PORT="3001" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/wasm.spec.ts
 echo ok > .test-c4.ok
 """
 sources = [
@@ -453,7 +468,7 @@ description = "C5 studio IDE e2e: xterm fit (C5.V3), provider selector (C5.T4.2)
 depends = ["build:studio"]
 run = """
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/smoke.spec.ts
+PLAYWRIGHT_PORT="3002" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/smoke.spec.ts
 echo ok > .test-c5.ok
 """
 sources = [
@@ -489,7 +504,7 @@ description = "C6.T3.1/C6.V2: studio matrix leg without wasm enable (cold-load g
 depends = ["build:studio", "budget:studio-initial", "bundlecheck:studio-wasm-chunk"]
 run = """
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/c6.spec.ts --grep \"cold-load\"
+PLAYWRIGHT_PORT="3003" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/c6.spec.ts --grep \"cold-load\"
 echo ok > .test-c6-studio-no-wasm.ok
 """
 sources = [
@@ -515,7 +530,7 @@ description = "C6.T3.1/C6.T3.3/C6.V2: studio matrix leg with explicit wasm enabl
 depends = ["build:studio", "wasm-assets", "bundlecheck:studio-wasm-chunk"]
 run = """
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/c6.spec.ts --grep \"enabling wasm\"
+PLAYWRIGHT_PORT="3004" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/c6.spec.ts --grep \"enabling wasm\"
 echo ok > .test-c6-studio-wasm.ok
 """
 sources = [
@@ -565,6 +580,7 @@ depends = [
   "policy:scripts",
   "policy:packs",
   "policy:playwright-install",
+  "policy:no-mock-gate",
   "policy:api-semver",
   "docgen",
   "budget:core",
@@ -591,6 +607,7 @@ sources = [
   ".policy-scripts.ok",
   ".policy-packs.ok",
   ".policy-playwright-install.ok",
+  ".policy-no-mock-gate.ok",
   ".policy-api-semver.ok",
   ".docgen.ok",
   ".budget-core.ok",
@@ -619,13 +636,30 @@ sources = [
 ]
 outputs = [".test-conformance.ok"]
 
+# ── test:remote ───────────────────────────────────────────────────────────────
+[tasks."test:remote"]
+description = "remote provider full conformance over live sandboxd (no mocks)"
+depends = ["build", "docker:up"]
+run = """
+PROVIDER=remote SANDBOXD_URL=http://127.0.0.1:8787 pnpm -C packages/conformance-testkit test
+echo ok > .test-remote.ok
+"""
+sources = [
+  "packages/conformance-testkit/src/**/*.ts",
+  "packages/sandbox-remote/src/**/*.ts",
+  "packages/sandboxd/src/**/*.ts",
+  "docker-compose.yml",
+  "packages/sandboxd/Dockerfile",
+]
+outputs = [".test-remote.ok"]
+
 # ── test:browser ─────────────────────────────────────────────────────────────
 [tasks."test:browser"]
 description = "browser e2e (playwright)"
 depends = ["build:studio"]
 run = """
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio test:e2e
+PLAYWRIGHT_PORT="3000" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio test:e2e
 echo ok > .test-browser.ok
 """
 sources = [
@@ -663,6 +697,62 @@ sources = [
 ]
 outputs = [".test-docker.ok"]
 
+# ── setup:showcase ────────────────────────────────────────────────────────────
+[tasks."setup:showcase"]
+description = "host setup for no-mock showcase: deps+assets+playwright+live sandboxd preflight"
+depends = ["install", "build:studio", "wasm-assets", "docker:up", "policy:playwright-install"]
+run = """
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+SANDBOXD_URL=http://127.0.0.1:8787 node scripts/preflight-showcase.mjs
+echo ok > .setup-showcase.ok
+"""
+sources = [
+  "scripts/preflight-showcase.mjs",
+  "mise-tasks/playwright-install.mjs",
+  "packages/studio/public/py-worker.mjs",
+  "packages/studio/public/sql-worker.js",
+  "packages/studio/public/pyodide/**/*",
+  "packages/studio/public/sqljs/**/*",
+  ".build-studio.ok",
+  ".wasm-assets.ok",
+  ".policy-playwright-install.ok",
+  "docker-compose.yml",
+  "packages/sandboxd/Dockerfile",
+]
+outputs = [
+  ".setup-showcase.ok",
+  ".cache/ms-playwright/**/chrome-headless-shell",
+  ".cache/ms-playwright/**/chrome",
+]
+
+# ── test:studio:no-mock ───────────────────────────────────────────────────────
+[tasks."test:studio:no-mock"]
+description = "studio e2e with mock-only cases excluded"
+depends = ["build:studio", "wasm-assets"]
+run = """
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_PORT="3005" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/smoke.spec.ts tests/wasm.spec.ts --grep-invert \"mocked handle\"
+echo ok > .test-studio-no-mock.ok
+"""
+sources = [
+  "mise-tasks/playwright-install.mjs",
+  "packages/studio/tests/smoke.spec.ts",
+  "packages/studio/tests/wasm.spec.ts",
+  "packages/studio/src/**/*.ts",
+  "packages/studio/src/**/*.tsx",
+  "packages/studio/public/py-worker.mjs",
+  "packages/studio/public/sql-worker.js",
+  "packages/studio/playwright.config.ts",
+  "packages/studio/dist/**/*",
+  ".build-studio.ok",
+  ".wasm-assets.ok",
+]
+outputs = [
+  ".test-studio-no-mock.ok",
+  ".cache/ms-playwright/**/chrome-headless-shell",
+  ".cache/ms-playwright/**/chrome",
+]
+
 # ── bench ────────────────────────────────────────────────────────────────────
 [tasks.bench]
 description = "perf bench (hyperfine)"
@@ -684,6 +774,28 @@ echo ok > .verify.ok
 """
 sources = [".verify-fast.ok", ".test-conformance.ok", ".test-browser.ok", ".test-c4.ok", ".test-c5.ok", ".test-docker.ok", ".bench.ok"]
 outputs = [".verify.ok"]
+
+[tasks."verify:no-mock"]
+description = "no-mock release gate: setup + live remote/docker conformance + wasm + studio(no mock-only cases)"
+run = """
+mise run verify:fast
+mise run setup:showcase
+mise run test:remote
+mise run test:docker
+mise run test:c4
+mise run test:studio:no-mock
+echo VERIFY_NO_MOCK_OK
+echo ok > .verify-no-mock.ok
+"""
+sources = [
+  ".verify-fast.ok",
+  ".setup-showcase.ok",
+  ".test-remote.ok",
+  ".test-docker.ok",
+  ".test-c4.ok",
+  ".test-studio-no-mock.ok",
+]
+outputs = [".verify-no-mock.ok"]
 
 # ── dev ──────────────────────────────────────────────────────────────────────
 [tasks."dev:sandboxd"]

@@ -1,27 +1,10 @@
 import type { CommandHandle, ExecOpts, ExecResult } from "@bashkuna/core";
 import { dispatchScript } from "./dispatch.js";
 import { nodeFsContext } from "./fs-node.js";
-import { allPacks } from "./packs/index.js";
 import { parseShell } from "./parse.js";
-import { createHelpCommand, createLazyCommand, createRegistryFromPacks } from "./registry.js";
 import { resultToHandle } from "./result-handle.js";
+import { resolvePackIds, RuntimePackRegistry } from "./runtime-pack-registry.js";
 import type { BashCommand, BashConfig, CommandPack, FsContext } from "./types.js";
-
-/** Resolve pack IDs to CommandPack instances. Undefined → all built-in packs. */
-function resolvePacks(ids?: string[]): CommandPack[] {
-  if (ids === undefined) return allPacks;
-  const selected = allPacks.filter((p) => ids.includes(p.id));
-  const known = new Set(selected.map((p) => p.id));
-  const unknown = ids.filter((id) => !known.has(id));
-  if (unknown.length > 0) {
-    const valid = allPacks
-      .map((p) => p.id)
-      .sort()
-      .join(", ");
-    throw new Error(`unknown pack id(s): ${unknown.join(", ")}; valid: ${valid}`);
-  }
-  return selected;
-}
 
 /**
  * Bash: pure-TS command runtime with optional OS fallthrough.
@@ -34,19 +17,17 @@ export class Bash {
   private readonly fallRunner?: import("@bashkuna/core").Runner;
   private readonly _fs: FsContext;
   private readonly _cwd: string;
-  /** cmd name → pack id; tracks runtime-attached commands for detach. */
-  private readonly _cmdPackIds = new Map<string, string>();
+  private readonly runtime: RuntimePackRegistry;
 
   constructor(config?: BashConfig) {
     this.fallRunner = config?.runner;
     this._cwd = config?.cwd ?? process.cwd();
     this._fs = config?.fs ?? nodeFsContext(this._cwd);
-    const packs = resolvePacks(config?.packs);
-    this.cmds = createRegistryFromPacks(packs);
-    this.cmds.set("help", createHelpCommand(packs));
+    const packs = resolvePackIds(config?.packs);
+    this.runtime = new RuntimePackRegistry(packs, "node");
+    this.runtime.installBuiltinHelp();
+    this.cmds = this.runtime.reg;
     for (const [n, c] of Object.entries(config?.customCommands ?? {})) this.cmds.set(n, c);
-    // Track initial pack membership for future detach.
-    for (const p of packs) for (const m of p.cmds) this._cmdPackIds.set(m.name, m.pack);
   }
 
   /** Expose registry for custom command registration. */
@@ -59,10 +40,7 @@ export class Bash {
    * Updates help registry. (C4.T0.3)
    */
   attachPack(p: CommandPack): void {
-    for (const m of p.cmds) {
-      this.cmds.set(m.name, createLazyCommand(m));
-      this._cmdPackIds.set(m.name, m.pack);
-    }
+    this.runtime.attachPack(p);
   }
 
   /**
@@ -70,12 +48,7 @@ export class Bash {
    * (C4.T0.3)
    */
   detachPack(id: string): void {
-    for (const [name, packId] of this._cmdPackIds) {
-      if (packId === id) {
-        this.cmds.delete(name);
-        this._cmdPackIds.delete(name);
-      }
-    }
+    this.runtime.detachPack(id);
   }
 
   async exec(script: string, opts?: ExecOpts): Promise<ExecResult> {

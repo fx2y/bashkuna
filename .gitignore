@@ -28,6 +28,7 @@ mise.*.local.toml
 .policy-playwright-install.ok
 .policy-core-only.ok
 .policy-api-semver.ok
+.policy-no-mock-gate.ok
 .docgen.ok
 .wasm-assets.ok
 .test-c2.ok
@@ -38,8 +39,12 @@ mise.*.local.toml
 .test-c6-core-only.ok
 .test-c6-studio-no-wasm.ok
 .test-c6-studio-wasm.ok
+.test-remote.ok
+.test-studio-no-mock.ok
 .budget-core.ok
 .budget-studio-initial.ok
+.setup-showcase.ok
+.verify-no-mock.ok
 
 # playwright
 test-results/
