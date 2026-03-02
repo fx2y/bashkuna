@@ -44,8 +44,8 @@ run = """
 pnpm -C packages/studio build
 echo ok > .build-studio.ok
 """
-sources = ["packages/studio/src/**/*", "packages/studio/tsconfig*.json", "packages/studio/package.json"]
-outputs = [".build-studio.ok", "packages/studio/dist/**/*.js"]
+sources = ["packages/studio/src/**/*", "packages/studio/tsconfig*.json", "packages/studio/package.json", "packages/studio/vite.config.ts", "packages/studio/index.html"]
+outputs = [".build-studio.ok", "packages/studio/dist/**/*.js", "packages/studio/dist/index.html"]
 
 # ── wasm-assets ───────────────────────────────────────────────────────────────
 [tasks."wasm-assets"]
@@ -127,6 +127,7 @@ echo ok > .type.ok
 """
 sources = [
   "packages/**/src/**/*.ts",
+  "packages/**/src/**/*.tsx",
   "packages/**/tsconfig*.json",
   "packages/*/package.json",
   "tsconfig.json",
@@ -330,10 +331,12 @@ sources = [
   "mise-tasks/playwright-install.mjs",
   "packages/studio/tests/wasm.spec.ts",
   "packages/studio/src/**/*.ts",
+  "packages/studio/src/**/*.tsx",
   "packages/studio/playwright.config.ts",
   "packages/studio/dist/**/*",
   "packages/studio/public/py-worker.mjs",
   "packages/studio/public/sql-worker.js",
+  "packages/studio/public/wasm-terminal.html",
   "packages/studio/public/pyodide/**/*",
   "packages/studio/public/sqljs/**/*",
   ".wasm-assets.ok",
@@ -418,8 +421,11 @@ sources = [
   "mise-tasks/playwright-install.mjs",
   "packages/studio/tests/**/*.ts",
   "packages/studio/src/**/*.ts",
+  "packages/studio/src/**/*.tsx",
   "packages/studio/playwright.config.ts",
   "packages/studio/package.json",
+  "packages/studio/vite.config.ts",
+  "packages/studio/index.html",
   "packages/studio/dist/**/*",
 ]
 outputs = [

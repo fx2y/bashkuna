@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bashkuna Wasm Terminal</title>
+  </head>
+  <body>
+    <h1>Wasm Terminal</h1>
+    <section id="python-section">
+      <h2>Python3</h2>
+      <div id="py-status" data-status="idle">idle</div>
+      <textarea id="py-input" rows="3">print("hello from python")</textarea>
+      <button id="py-run" disabled>Run Python3</button>
+      <pre id="py-output"></pre>
+    </section>
+    <section id="sqlite-section">
+      <h2>SQLite3</h2>
+      <div id="sql-status" data-status="idle">idle</div>
+      <input id="sql-input" value="SELECT 1+1 as result" style="width:300px" />
+      <button id="sql-run" disabled>Run SQLite3</button>
+      <pre id="sql-output"></pre>
+    </section>
+    <script>
+      window.__longTasks = [];
+      try {
+        new PerformanceObserver(function(list) {
+          for (var e of list.getEntries()) window.__longTasks.push({duration:e.duration,name:e.name});
+        }).observe({ entryTypes: ["longtask"] });
+      } catch (_) {}
+    </script>
+    <script type="module">
+      const BASE = "/";
+      const pyIndexURL = new URL(BASE + "pyodide/", location.href).href;
+      const sqlBase    = new URL(BASE + "sqljs/",   location.href).href;
+
+      // ── Minimal RPC host (mirrors WorkerHost, no external deps) ────────────
+      function makeRpc(worker) {
+        let seq = 0;
+        const inflight = new Map();
+        const nfyListeners = new Set();
+        worker.onmessage = (ev) => {
+          const msg = ev.data;
+          if ("id" in msg) {
+            const cb = inflight.get(msg.id);
+            if (cb) { inflight.delete(msg.id); cb(msg); }
+          } else if ("t" in msg) {
+            for (const fn of nfyListeners) fn(msg);
+          }
+        };
+        return {
+          call: (m, p) => new Promise((ok, err) => {
+            const id = ++seq;
+            inflight.set(id, (r) => r.ok ? ok(r.d) : err(new Error(r.e ?? "rpc error")));
+            worker.postMessage({ id, m, p });
+          }),
+          onNotify: (fn) => { nfyListeners.add(fn); return () => nfyListeners.delete(fn); },
+        };
+      }
+
+      // ── Python section ──────────────────────────────────────────────────────
+      const pyWorker = new Worker(new URL(BASE + "py-worker.mjs", location.href).href, { type: "module" });
+      const pyRpc = makeRpc(pyWorker);
+      const pyStatus = document.getElementById("py-status");
+      const pyBtn    = document.getElementById("py-run");
+      const pyOutput = document.getElementById("py-output");
+
+      pyStatus.textContent = "loading pyodide\u2026";
+      pyStatus.dataset.status = "loading";
+      pyRpc.call("init", { indexURL: pyIndexURL }).then(() => {
+        pyStatus.textContent = "ready";
+        pyStatus.dataset.status = "ready";
+        pyBtn.disabled = false;
+      }).catch((e) => {
+        pyStatus.textContent = "error: " + e.message;
+        pyStatus.dataset.status = "error";
+      });
+
+      pyBtn.onclick = async () => {
+        pyBtn.disabled = true;
+        pyOutput.textContent = "";
+        const out = [];
+        const unsub = pyRpc.onNotify((n) => {
+          if (n.t === "stdout" || n.t === "stderr") out.push(n.d);
+        });
+        try {
+          await pyRpc.call("exec", { code: document.getElementById("py-input").value });
+        } finally {
+          pyBtn.disabled = false;
+          unsub();
+        }
+        pyOutput.textContent = out.join("");
+      };
+
+      // ── SQLite section ──────────────────────────────────────────────────────
+      const sqlWorker = new Worker(new URL(BASE + "sql-worker.js", location.href).href);
+      const sqlRpc = makeRpc(sqlWorker);
+      const sqlStatus = document.getElementById("sql-status");
+      const sqlBtn    = document.getElementById("sql-run");
+      const sqlOutput = document.getElementById("sql-output");
+
+      sqlStatus.textContent = "loading sql.js\u2026";
+      sqlStatus.dataset.status = "loading";
+      sqlRpc.call("init", { locateFile: sqlBase }).then(() => {
+        sqlStatus.textContent = "ready";
+        sqlStatus.dataset.status = "ready";
+        sqlBtn.disabled = false;
+      }).catch((e) => {
+        sqlStatus.textContent = "error: " + e.message;
+        sqlStatus.dataset.status = "error";
+      });
+
+      sqlBtn.onclick = async () => {
+        sqlBtn.disabled = true;
+        sqlOutput.textContent = "";
+        try {
+          const r = await sqlRpc.call("exec", { sql: document.getElementById("sql-input").value });
+          const rows = (r.results ?? []).flatMap((t) =>
+            t.values.map((row) => row.join("|"))
+          );
+          sqlOutput.textContent = rows.join("\n") || "(no rows)";
+        } catch (e) {
+          sqlOutput.textContent = "error: " + e.message;
+        } finally {
+          sqlBtn.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

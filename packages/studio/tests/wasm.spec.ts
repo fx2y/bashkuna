@@ -22,7 +22,7 @@ test("C4.V1: python3 loads in browser with no pyodide 404 (ST.C4.03)", async ({
     if (resp.status() === 404) errors404.push(resp.url());
   });
 
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
   await expect(page.locator("#py-status")).toHaveAttribute("data-status", "ready", {
     timeout: WASM_INIT_TIMEOUT,
   });
@@ -31,7 +31,7 @@ test("C4.V1: python3 loads in browser with no pyodide 404 (ST.C4.03)", async ({
 });
 
 test("C4.V1: python3 executes print() in browser", async ({ page }) => {
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
   await expect(page.locator("#py-status")).toHaveAttribute("data-status", "ready", {
     timeout: WASM_INIT_TIMEOUT,
   });
@@ -51,7 +51,7 @@ test("C4.V2: sqlite3 loads in browser with no sql-wasm.wasm 404", async ({ page 
     if (resp.status() === 404) errors404.push(resp.url());
   });
 
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
   await expect(page.locator("#sql-status")).toHaveAttribute("data-status", "ready", {
     timeout: WASM_INIT_TIMEOUT,
   });
@@ -60,7 +60,7 @@ test("C4.V2: sqlite3 loads in browser with no sql-wasm.wasm 404", async ({ page 
 });
 
 test("C4.V2: sqlite3 executes SELECT in browser", async ({ page }) => {
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
   await expect(page.locator("#sql-status")).toHaveAttribute("data-status", "ready", {
     timeout: WASM_INIT_TIMEOUT,
   });
@@ -73,7 +73,7 @@ test("C4.V2: sqlite3 executes SELECT in browser", async ({ page }) => {
 // ── C4.V4: No long-task on main thread (ST.C4.16) ────────────────────────────
 
 test("C4.V4: no long-task (>50ms) on main thread during wasm exec", async ({ page }) => {
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
 
   // Wait for sqlite to be ready (faster than pyodide for this perf test)
   await expect(page.locator("#sql-status")).toHaveAttribute("data-status", "ready", {
@@ -104,7 +104,7 @@ test("C4.V4: no long-task (>50ms) on main thread during wasm exec", async ({ pag
 test("C4.V5: pyIndexURL and sqlLocateFile produce correct URLs for subpath BASE", async ({
   page,
 }) => {
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
 
   // Verify URL helpers produce correct paths with root base URL.
   // The page exposes these via the inline module; read from page context.
@@ -120,7 +120,7 @@ test("C4.V5: pyIndexURL and sqlLocateFile produce correct URLs for subpath BASE"
 });
 
 test("C4.V5: subpath BASE_URL produces /sub/pyodide/ and /sub/sqljs/ URLs", async ({ page }) => {
-  await page.goto("/wasm-terminal");
+  await page.goto("/wasm-terminal.html");
 
   const { pyURL, sqlURL } = await page.evaluate(() => {
     const BASE = "/sub/";

@@ -3,19 +3,28 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 3000",
     "typecheck": "tsc --noEmit",
-    "dev": "node --watch dist/index.js",
     "test:e2e": "playwright test",
     "test:unit": "vitest run"
   },
   "dependencies": {
     "@bashkuna/commands-core": "workspace:*",
-    "@bashkuna/core": "workspace:*"
+    "@bashkuna/core": "workspace:*",
+    "@tomjs/vite-plugin-monaco-editor": "^1.1.1",
+    "monaco-editor": "^0.55.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
   },
   "devDependencies": {
     "@playwright/test": "*",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react-swc": "^4.2.3",
     "typescript": "*",
+    "vite": "^7.3.1",
     "vitest": "*"
   }
 }
