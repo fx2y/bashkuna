@@ -24,3 +24,6 @@ paths: ["tsconfig*.json", "packages/**/*.ts", "packages/**/*.tsx"]
     - `c5-xterm-loadAddon-before-open` → `TerminalPane.tsx` loadAddon line precedes open line; C5.V3 xterm test (`toBeAttached`) passes.
     - `c5-wasm-toggle-lazy` → `WasmToggle.tsx` dynamic import; C5.V4 wasm toggle test renders checkboxes.
     - `c5-mise-playwright-abspath` → `test:c4`/`test:c5`/`test:browser` use `"$PWD/.cache/ms-playwright"`; pnpm -C CWD mismatch does NOT misroute browser lookup.
+    - `c5-vite-preview-only` → all smoke.spec.ts tests use Playwright webServer=`pnpm run preview`; no Node HTTP server path exists.
+    - `c5-editor-lazy` → `smoke.spec.ts C5.V2` (EditorPane loads lazily; editor chunk ≥3MB confirmed separate from 196KB main); Vite build would fail if imported statically.
+    - `c5-monaco-local-assets` → `smoke.spec.ts C5.V2` no-404 test; confirms zero CDN requests; `vite.config.ts monaco({local:true})` is sole enforcement point.

@@ -21,6 +21,7 @@ paths: ["packages/**/*"]
 - **C5 Studio Laws (invariants for all time):**
   - c5-vite-preview-only: `@bashkuna/studio` is a Vite SPA. No Node HTTP server. Playwright webServer=`pnpm run preview`. Static assets MUST be in `public/` (copied to `dist/` by build).
   - c5-nls-version-path: NLS placeholder `public/npm/monaco-editor@{VERSION}/min/vs/editor/editor.main.nls.js` is version-pinned. MUST update path on every `monaco-editor` version bump.
+  - c5-monaco-local-assets: Monaco MUST be served from `@tomjs/vite-plugin-monaco-editor` local mode (`monaco({local:true})`). Zero CDN requests for monaco assets allowed. Enforced by C5.V2 smoke test (no 404 + no external CDN URLs).
   - c5-sqljs-both-wasm: `scripts/copy-sqljs.mjs` MUST copy both `sql-wasm.wasm` AND `sql-wasm-browser.wasm`. `sql-wasm-browser.js` locateFile requests `sql-wasm-browser.wasm` (not `sql-wasm.wasm`). Missing file→Vite SPA fallback returns HTML→wasm magic mismatch.
   - c5-editor-lazy: `EditorPane` MUST remain a `lazy()` import. Monaco ESM chunk ≥3MB; never include in initial bundle.
   - c5-spa-fallback-mask: Vite preview returns `index.html` (not 404) for unknown paths. Missing `public/` assets fail silently as wasm/fetch errors—diagnose via Network tab.  - c5-browser-bash-not-root: Studio MUST import `Bash` from `@bashkuna/commands-core/browser` NOT root. Root exports `nodeFsContext` (node:fs/promises) → Vite browser build error.
