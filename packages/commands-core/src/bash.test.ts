@@ -687,3 +687,88 @@ describe("cold-start perf smoke", () => {
     expect(totalLoads).toBeLessThanOrEqual(1);
   });
 });
+
+// ── Runtime pack mutation (C4.T0.3, C4.T0.4) ─────────────────────────────────
+
+describe("Bash attachPack / detachPack", () => {
+  const noop = async () => ({ stdout: "noop\n", stderr: "", exitCode: 0 as const });
+  const makePack = (id: string, names: string[]) => ({
+    id,
+    version: "1",
+    cmds: names.map((name) => ({
+      name,
+      pack: id,
+      browser: "ok" as const,
+      synopsis: `${name} synopsis`,
+      examples: [`${name}`],
+      load: async () => ({ name, execute: noop }),
+    })),
+  });
+
+  it("attached commands become executable (C4.T0.3)", async () => {
+    const bash = new Bash({ packs: [], cwd: "/" });
+    const r0 = await bash.exec("greet");
+    expect(r0.exitCode).toBe(127);
+    bash.attachPack(makePack("extra", ["greet"]));
+    const r1 = await bash.exec("greet");
+    expect(r1.exitCode).toBe(0);
+    expect(r1.stdout).toBe("noop\n");
+  });
+
+  it("detachPack removes commands by pack id (C4.T0.3)", async () => {
+    const bash = new Bash({ packs: [], cwd: "/" });
+    bash.attachPack(makePack("extra", ["greet", "bye"]));
+    expect((await bash.exec("greet")).exitCode).toBe(0);
+    bash.detachPack("extra");
+    expect((await bash.exec("greet")).exitCode).toBe(127);
+    expect((await bash.exec("bye")).exitCode).toBe(127);
+  });
+
+  it("detachPack is no-op for unknown pack id (C4.T0.3)", async () => {
+    const bash = new Bash({ cwd: "/" });
+    expect(() => bash.detachPack("nonexistent")).not.toThrow();
+  });
+
+  it("attachPack last-write-wins on name collision (C4.T0.3)", async () => {
+    const bash = new Bash({ packs: [], cwd: "/" });
+    const first = async () => ({ stdout: "first\n", stderr: "", exitCode: 0 as const });
+    const second = async () => ({ stdout: "second\n", stderr: "", exitCode: 0 as const });
+    bash.attachPack({
+      id: "p1",
+      version: "1",
+      cmds: [
+        {
+          name: "cmd",
+          pack: "p1",
+          browser: "ok" as const,
+          synopsis: "",
+          examples: [],
+          load: async () => ({ name: "cmd", execute: first }),
+        },
+      ],
+    });
+    bash.attachPack({
+      id: "p2",
+      version: "1",
+      cmds: [
+        {
+          name: "cmd",
+          pack: "p2",
+          browser: "ok" as const,
+          synopsis: "",
+          examples: [],
+          load: async () => ({ name: "cmd", execute: second }),
+        },
+      ],
+    });
+    const r = await bash.exec("cmd");
+    expect(r.stdout).toBe("second\n");
+  });
+
+  it("initial pack commands are tracked; detach removes them (C4.T0.3)", async () => {
+    const bash = new Bash({ cwd: "/" });
+    expect((await bash.exec("cat /dev/null")).exitCode).toBe(0);
+    bash.detachPack("core-io");
+    expect((await bash.exec("cat /dev/null")).exitCode).toBe(127);
+  });
+});

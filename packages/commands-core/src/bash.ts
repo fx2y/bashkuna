@@ -3,7 +3,7 @@ import { dispatchScript } from "./dispatch.js";
 import { nodeFsContext } from "./fs-node.js";
 import { allPacks } from "./packs/index.js";
 import { parseShell } from "./parse.js";
-import { createHelpCommand, createRegistryFromPacks } from "./registry.js";
+import { createHelpCommand, createLazyCommand, createRegistryFromPacks } from "./registry.js";
 import { resultToHandle } from "./result-handle.js";
 import type { BashCommand, BashConfig, CommandPack, FsContext } from "./types.js";
 
@@ -34,6 +34,8 @@ export class Bash {
   private readonly fallRunner?: import("@bashkuna/core").Runner;
   private readonly _fs: FsContext;
   private readonly _cwd: string;
+  /** cmd name → pack id; tracks runtime-attached commands for detach. */
+  private readonly _cmdPackIds = new Map<string, string>();
 
   constructor(config?: BashConfig) {
     this.fallRunner = config?.runner;
@@ -43,11 +45,37 @@ export class Bash {
     this.cmds = createRegistryFromPacks(packs);
     this.cmds.set("help", createHelpCommand(packs));
     for (const [n, c] of Object.entries(config?.customCommands ?? {})) this.cmds.set(n, c);
+    // Track initial pack membership for future detach.
+    for (const p of packs) for (const m of p.cmds) this._cmdPackIds.set(m.name, m.pack);
   }
 
   /** Expose registry for custom command registration. */
   get reg(): Map<string, BashCommand> {
     return this.cmds;
+  }
+
+  /**
+   * Attach a CommandPack at runtime. Last-write-wins on name collision.
+   * Updates help registry. (C4.T0.3)
+   */
+  attachPack(p: CommandPack): void {
+    for (const m of p.cmds) {
+      this.cmds.set(m.name, createLazyCommand(m));
+      this._cmdPackIds.set(m.name, m.pack);
+    }
+  }
+
+  /**
+   * Remove all commands belonging to pack `id`. No-op if id not attached.
+   * (C4.T0.3)
+   */
+  detachPack(id: string): void {
+    for (const [name, packId] of this._cmdPackIds) {
+      if (packId === id) {
+        this.cmds.delete(name);
+        this._cmdPackIds.delete(name);
+      }
+    }
   }
 
   async exec(script: string, opts?: ExecOpts): Promise<ExecResult> {

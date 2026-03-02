@@ -47,6 +47,27 @@ echo ok > .build-studio.ok
 sources = ["packages/studio/src/**/*", "packages/studio/tsconfig*.json", "packages/studio/package.json"]
 outputs = [".build-studio.ok", "packages/studio/dist/**/*.js"]
 
+# ── wasm-assets ───────────────────────────────────────────────────────────────
+[tasks."wasm-assets"]
+description = "copy pyodide + sql.js wasm assets to studio public (C4.T1.3)"
+depends = ["install"]
+run = """
+node scripts/copy-pyodide.mjs
+node scripts/copy-sqljs.mjs
+echo ok > .wasm-assets.ok
+"""
+sources = [
+  "packages/commands-wasm/node_modules/pyodide/**/*",
+  "packages/commands-wasm/node_modules/sql.js/dist/sql-wasm.wasm",
+  "scripts/copy-pyodide.mjs",
+  "scripts/copy-sqljs.mjs",
+]
+outputs = [
+  ".wasm-assets.ok",
+  "packages/studio/public/pyodide/**/*",
+  "packages/studio/public/sqljs/sql-wasm.wasm",
+]
+
 # ── fmt ──────────────────────────────────────────────────────────────────────
 [tasks.fmt]
 description = "format (biome)"

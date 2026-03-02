@@ -6,6 +6,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./browser": {
+      "import": "./dist/browser.js",
+      "types": "./dist/browser.d.ts"
     }
   },
   "scripts": {
@@ -14,10 +18,14 @@
     "test:unit": "vitest run"
   },
   "dependencies": {
-    "@bashkuna/core": "workspace:*"
+    "@bashkuna/commands-core": "workspace:*",
+    "@bashkuna/core": "workspace:*",
+    "pyodide": "0.29.3",
+    "sql.js": "1.14.0"
   },
   "devDependencies": {
     "typescript": "*",
+    "vite": "*",
     "vitest": "*"
   }
 }
