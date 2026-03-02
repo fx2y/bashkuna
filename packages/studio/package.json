@@ -12,11 +12,15 @@
   },
   "dependencies": {
     "@bashkuna/commands-core": "workspace:*",
+    "@bashkuna/commands-wasm": "workspace:*",
     "@bashkuna/core": "workspace:*",
     "@tomjs/vite-plugin-monaco-editor": "^1.1.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "idb-keyval": "^6.2.2",
     "monaco-editor": "^0.55.1",
     "react": "^19.2.4",
-    "react-dom": "^19.2.4"
+    "react-dom": "^19.2.4",
+    "xterm": "^5.3.0"
   },
   "devDependencies": {
     "@playwright/test": "*",

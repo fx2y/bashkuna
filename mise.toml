@@ -323,8 +323,8 @@ outputs = [".bundlecheck-wasm-split.ok"]
 description = "C4 wasm e2e: python browser gate (C4.V1), sqlite browser gate (C4.V2), no long-task (C4.V4), subpath URLs (C4.V5)"
 depends = ["build:studio", "wasm-assets", "bundlecheck:wasm-split"]
 run = """
-PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/wasm.spec.ts
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/wasm.spec.ts
 echo ok > .test-c4.ok
 """
 sources = [
@@ -349,7 +349,30 @@ outputs = [
   ".cache/ms-playwright/**/chrome",
 ]
 
-# ── verify:fast ──────────────────────────────────────────────────────────────
+# ── test:c5 ──────────────────────────────────────────────────────────────────
+[tasks."test:c5"]
+description = "C5 studio IDE e2e: xterm fit (C5.V3), provider selector (C5.T4.2), palette (C5.T4.3), wasm toggle (C5.V4)"
+depends = ["build:studio"]
+run = """
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/smoke.spec.ts
+echo ok > .test-c5.ok
+"""
+sources = [
+  "mise-tasks/playwright-install.mjs",
+  "packages/studio/tests/smoke.spec.ts",
+  "packages/studio/src/**/*.ts",
+  "packages/studio/src/**/*.tsx",
+  "packages/studio/playwright.config.ts",
+  "packages/studio/dist/**/*",
+  ".build-studio.ok",
+]
+outputs = [
+  ".test-c5.ok",
+  ".cache/ms-playwright/**/chrome-headless-shell",
+  ".cache/ms-playwright/**/chrome",
+]
+
 [tasks."verify:fast"]
 description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+bundlecheck:wasm-split+policy:packs+policy:playwright-install+test:c2+test:c3"
 depends = [
@@ -413,8 +436,8 @@ outputs = [".test-conformance.ok"]
 description = "browser e2e (playwright)"
 depends = ["build:studio"]
 run = """
-PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright node ./mise-tasks/playwright-install.mjs chromium
-PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright NO_COLOR= pnpm -C packages/studio test:e2e
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio test:e2e
 echo ok > .test-browser.ok
 """
 sources = [
@@ -465,13 +488,13 @@ outputs = [".bench.ok"]
 
 # ── verify ───────────────────────────────────────────────────────────────────
 [tasks.verify]
-description = "full verify: fast→conformance→browser→c4→docker→bench"
-depends = ["verify:fast", "test:conformance", "test:browser", "test:c4", "test:docker", "bench"]
+description = "full verify: fast→conformance→browser→c4→c5→docker→bench"
+depends = ["verify:fast", "test:conformance", "test:browser", "test:c4", "test:c5", "test:docker", "bench"]
 run = """
 echo ALL_GREEN
 echo ok > .verify.ok
 """
-sources = [".verify-fast.ok", ".test-conformance.ok", ".test-browser.ok", ".test-c4.ok", ".test-docker.ok", ".bench.ok"]
+sources = [".verify-fast.ok", ".test-conformance.ok", ".test-browser.ok", ".test-c4.ok", ".test-c5.ok", ".test-docker.ok", ".bench.ok"]
 outputs = [".verify.ok"]
 
 # ── dev ──────────────────────────────────────────────────────────────────────

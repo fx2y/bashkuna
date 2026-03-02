@@ -23,4 +23,10 @@ paths: ["packages/**/*"]
   - c5-nls-version-path: NLS placeholder `public/npm/monaco-editor@{VERSION}/min/vs/editor/editor.main.nls.js` is version-pinned. MUST update path on every `monaco-editor` version bump.
   - c5-sqljs-both-wasm: `scripts/copy-sqljs.mjs` MUST copy both `sql-wasm.wasm` AND `sql-wasm-browser.wasm`. `sql-wasm-browser.js` locateFile requests `sql-wasm-browser.wasm` (not `sql-wasm.wasm`). Missing file→Vite SPA fallback returns HTML→wasm magic mismatch.
   - c5-editor-lazy: `EditorPane` MUST remain a `lazy()` import. Monaco ESM chunk ≥3MB; never include in initial bundle.
-  - c5-spa-fallback-mask: Vite preview returns `index.html` (not 404) for unknown paths. Missing `public/` assets fail silently as wasm/fetch errors—diagnose via Network tab.
+  - c5-spa-fallback-mask: Vite preview returns `index.html` (not 404) for unknown paths. Missing `public/` assets fail silently as wasm/fetch errors—diagnose via Network tab.  - c5-browser-bash-not-root: Studio MUST import `Bash` from `@bashkuna/commands-core/browser` NOT root. Root exports `nodeFsContext` (node:fs/promises) → Vite browser build error.
+  - c5-sandboxlike-only: UI NEVER imports provider internals. ONLY `SandboxLike` interface from `sandbox-client.ts`. `runCommand` returns `AsyncGenerator<LogEntry,number,void>`.
+  - c5-vfsbackend-seam: `VfsBackend` interface is the ONLY abstraction imported by vfs-state.tsx. `FsaBackend`/`ZipBackend` are implementation details. Enables zip/cloud backends without UI changes.
+  - c5-fsa-parallel-reads: FSA dir reads MUST collect all `getFile().then(f=>f.text())` promises BEFORE `Promise.all()`. Never `await` inside `forEach`/`for-of` per entry. See `_collectEntries` in `vfs-backend.ts`.
+  - c5-xterm-loadAddon-before-open: `term.loadAddon(fit)` MUST be called BEFORE `term.open(el)`. Reversing order causes `fit()` to throw (addon not attached).
+  - c5-wasm-toggle-lazy: `WasmToggle` MUST `import("@bashkuna/commands-wasm")` dynamically. Never static import in studio bundle (wasm boot cost on every page load).
+  - c5-mise-playwright-abspath: `PLAYWRIGHT_BROWSERS_PATH` in mise tasks MUST be `"$PWD/.cache/ms-playwright"` (absolute). `pnpm -C <pkg>` changes CWD to pkg dir; relative path silently misroutes browser lookup.

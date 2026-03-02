@@ -16,4 +16,11 @@ paths: ["tsconfig*.json", "packages/**/*.ts", "packages/**/*.tsx"]
     - `c4-worker-only` → `wasm.spec.ts: C4.V4` (Playwright long-task assert: no >50ms task on main thread during sqlite exec).
     - `c4-indexurl-explicit` → `python3.test.ts` init test passes explicit `indexURL`; `py-worker.mjs` throws on empty indexURL; `sql-worker.js` throws on empty locateFile.
     - `c4-runtime-mutation` → `bash.test.ts` attach/detach suite (5 tests); `browser.test.ts` filterBrowser prune.
-    - `c4-browser-no-staging` → `wasm.spec.ts: C4.V1+C4.V2` green; `commands-wasm/src/index.ts` manifests have `browser:"ok"`.
+    - `c4-browser-no-staging` → `wasm.spec.ts: C4.V1+C4.V2` green; `commands-wasm/src/index.ts` manifests have `browser:"ok"`.  - **C5 Invariant↔Test Map (compounding rule, c5t55-mise-test-c5):**
+    - `c5-browser-bash-not-root` → `studio/tests/smoke.spec.ts` passes build (Vite would error on node:fs import); enforced at build time by Vite externalization.
+    - `c5-sandboxlike-only` → `sandbox-client.ts` exports only `SandboxLike`/`SandboxFactory`; grep `sandbox-client` in src confirms no provider imports leak.
+    - `c5-vfsbackend-seam` → `vfs-state.tsx` imports only `VfsBackend` type; `ZipBackend` stub exported from `vfs-backend.ts`.
+    - `c5-fsa-parallel-reads` → `vfs-backend.ts _collectEntries` uses promise array + `Promise.all`; no `await` inside loop.
+    - `c5-xterm-loadAddon-before-open` → `TerminalPane.tsx` loadAddon line precedes open line; C5.V3 xterm test (`toBeAttached`) passes.
+    - `c5-wasm-toggle-lazy` → `WasmToggle.tsx` dynamic import; C5.V4 wasm toggle test renders checkboxes.
+    - `c5-mise-playwright-abspath` → `test:c4`/`test:c5`/`test:browser` use `"$PWD/.cache/ms-playwright"`; pnpm -C CWD mismatch does NOT misroute browser lookup.
