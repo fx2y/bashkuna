@@ -75,11 +75,11 @@ test("mise.toml test:browser delegates to helper and bans inline with-deps fallb
 
   assert.match(
     mise,
-    /PLAYWRIGHT_BROWSERS_PATH=.cache\/ms-playwright node \.\/mise-tasks\/playwright-install\.mjs chromium/,
+    /PLAYWRIGHT_BROWSERS_PATH="\$PWD\/\.cache\/ms-playwright" node \.\/mise-tasks\/playwright-install\.mjs chromium/,
   );
   assert.match(
     mise,
-    /PLAYWRIGHT_BROWSERS_PATH=.cache\/ms-playwright NO_COLOR= pnpm -C packages\/studio test:e2e/,
+    /PLAYWRIGHT_BROWSERS_PATH="\$PWD\/\.cache\/ms-playwright" NO_COLOR= pnpm -C packages\/studio test:e2e/,
   );
   assert.doesNotMatch(mise, /playwright install --with-deps chromium \|\|/);
 });

@@ -273,14 +273,17 @@ outputs = [".policy-api-semver.ok"]
 
 # ── policy:core-only ─────────────────────────────────────────────────────────
 [tasks."policy:core-only"]
-description = "C6.T0.2/C6.V1: assert zero wasm payload artifacts in default install (ST.C6.09). Run BEFORE wasm-assets."
+description = "C6.T3.2/C6.V1: assert core-only runtime/install path has zero wasm coupling (ST.C6.09)"
 run = """
 node scripts/assert-core-only.mjs
 echo ok > .policy-core-only.ok
 """
 sources = [
   "scripts/assert-core-only.mjs",
-  "packages/studio/public",
+  "packages/core/package.json",
+  "packages/commands-core/package.json",
+  "packages/commands-core/src/packs/index.ts",
+  "mise.toml",
 ]
 outputs = [".policy-core-only.ok"]
 
@@ -299,6 +302,53 @@ sources = [
   "packages/commands-core/dist/registry.js",
 ]
 outputs = [".docgen.ok", "docs/commands.md"]
+
+# ── budget:core ──────────────────────────────────────────────────────────────
+[tasks."budget:core"]
+description = "C6.T2.1/C6.V2: core dist bundle size budget gate (ST.C6.04)"
+depends = ["build"]
+run = """
+node scripts/check-size.mjs packages/core/dist/core.js 60000
+echo ok > .budget-core.ok
+"""
+sources = [
+  "scripts/check-size.mjs",
+  "packages/core/dist/core.js",
+  ".build.ok",
+]
+outputs = [".budget-core.ok"]
+
+# ── budget:studio-initial ────────────────────────────────────────────────────
+[tasks."budget:studio-initial"]
+description = "C6.T2.2: studio initial chunk gzip budget gate (ST.C6.05)"
+depends = ["build:studio"]
+run = """
+node scripts/check-initial-chunk.mjs packages/studio/dist 220000
+echo ok > .budget-studio-initial.ok
+"""
+sources = [
+  "scripts/check-initial-chunk.mjs",
+  "packages/studio/dist/index.html",
+  "packages/studio/dist/assets/**/*.js",
+  ".build-studio.ok",
+]
+outputs = [".budget-studio-initial.ok"]
+
+# ── bundlecheck:studio-wasm-chunk ────────────────────────────────────────────
+[tasks."bundlecheck:studio-wasm-chunk"]
+description = "C6.T2.3/C6.V2: manual wasm chunk exists and is deferred from initial load (ST.C6.06)"
+depends = ["build:studio"]
+run = """
+node scripts/check-initial-chunk.mjs packages/studio/dist 220000 wasm-pack
+echo ok > .bundlecheck-studio-wasm-chunk.ok
+"""
+sources = [
+  "scripts/check-initial-chunk.mjs",
+  "packages/studio/dist/index.html",
+  "packages/studio/dist/assets/**/*.js",
+  ".build-studio.ok",
+]
+outputs = [".bundlecheck-studio-wasm-chunk.ok"]
 
 # ── test:c2 ─────────────────────────────────────────────────────────────────
 [tasks."test:c2"]
@@ -417,8 +467,86 @@ outputs = [
   ".cache/ms-playwright/**/chrome",
 ]
 
+# ── test:c6 ──────────────────────────────────────────────────────────────────
+[tasks."test:c6:core-only"]
+description = "C6.T3.1/C6.T3.2/C6.V1: core-only matrix leg (defaults + dependency coupling proof)"
+depends = ["policy:core-only", "budget:core"]
+run = """
+echo ok > .test-c6-core-only.ok
+"""
+sources = [
+  ".policy-core-only.ok",
+  ".budget-core.ok",
+]
+outputs = [".test-c6-core-only.ok"]
+
+[tasks."test:c6:studio-no-wasm"]
+description = "C6.T3.1/C6.V2: studio matrix leg without wasm enable (cold-load gate)"
+depends = ["build:studio", "budget:studio-initial", "bundlecheck:studio-wasm-chunk"]
+run = """
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/c6.spec.ts --grep \"cold-load\"
+echo ok > .test-c6-studio-no-wasm.ok
+"""
+sources = [
+  "mise-tasks/playwright-install.mjs",
+  "packages/studio/tests/c6.spec.ts",
+  "packages/studio/src/**/*.ts",
+  "packages/studio/src/**/*.tsx",
+  "packages/studio/vite.config.ts",
+  "packages/studio/playwright.config.ts",
+  "packages/studio/dist/**/*",
+  ".build-studio.ok",
+  ".budget-studio-initial.ok",
+  ".bundlecheck-studio-wasm-chunk.ok",
+]
+outputs = [
+  ".test-c6-studio-no-wasm.ok",
+  ".cache/ms-playwright/**/chrome-headless-shell",
+  ".cache/ms-playwright/**/chrome",
+]
+
+[tasks."test:c6:studio-wasm"]
+description = "C6.T3.1/C6.T3.3/C6.V2: studio matrix leg with explicit wasm enable (deferred fetch gate)"
+depends = ["build:studio", "wasm-assets", "bundlecheck:studio-wasm-chunk"]
+run = """
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" node ./mise-tasks/playwright-install.mjs chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" NO_COLOR= pnpm -C packages/studio exec playwright test --config=playwright.config.ts tests/c6.spec.ts --grep \"enabling wasm\"
+echo ok > .test-c6-studio-wasm.ok
+"""
+sources = [
+  "mise-tasks/playwright-install.mjs",
+  "packages/studio/tests/c6.spec.ts",
+  "packages/studio/src/**/*.ts",
+  "packages/studio/src/**/*.tsx",
+  "packages/studio/vite.config.ts",
+  "packages/studio/playwright.config.ts",
+  "packages/studio/dist/**/*",
+  ".build-studio.ok",
+  ".wasm-assets.ok",
+  ".bundlecheck-studio-wasm-chunk.ok",
+]
+outputs = [
+  ".test-c6-studio-wasm.ok",
+  ".cache/ms-playwright/**/chrome-headless-shell",
+  ".cache/ms-playwright/**/chrome",
+]
+
+[tasks."test:c6"]
+description = "C6.T3.1/C6.T5.1: smoke matrix aggregate (core-only + studio no-wasm + studio wasm)"
+depends = ["test:c6:core-only", "test:c6:studio-no-wasm", "test:c6:studio-wasm"]
+run = """
+echo ok > .test-c6.ok
+"""
+sources = [
+  ".test-c6-core-only.ok",
+  ".test-c6-studio-no-wasm.ok",
+  ".test-c6-studio-wasm.ok",
+]
+outputs = [".test-c6.ok"]
+
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+bundlecheck:wasm-split+policy:packs+policy:playwright-install+policy:api-semver+test:c2+test:c3"
+description = "fmt+lint+type+unit+api-surface+bundlechecks+policy+docgen+budget+test:c2+c3+c6"
 depends = [
   "fmt",
   "lint",
@@ -429,12 +557,17 @@ depends = [
   "bundlecheck:core",
   "bundlecheck:commands-browser",
   "bundlecheck:wasm-split",
+  "bundlecheck:studio-wasm-chunk",
   "policy:scripts",
   "policy:packs",
   "policy:playwright-install",
   "policy:api-semver",
+  "docgen",
+  "budget:core",
+  "budget:studio-initial",
   "test:c2",
   "test:c3",
+  "test:c6",
 ]
 run = """
 echo VERIFY_FAST_OK
@@ -450,12 +583,17 @@ sources = [
   ".bundlecheck-core.ok",
   ".bundlecheck-commands-browser.ok",
   ".bundlecheck-wasm-split.ok",
+  ".bundlecheck-studio-wasm-chunk.ok",
   ".policy-scripts.ok",
   ".policy-packs.ok",
   ".policy-playwright-install.ok",
   ".policy-api-semver.ok",
+  ".docgen.ok",
+  ".budget-core.ok",
+  ".budget-studio-initial.ok",
   ".test-c2.ok",
   ".test-c3.ok",
+  ".test-c6.ok",
 ]
 outputs = [".verify-fast.ok"]
 

@@ -34,6 +34,10 @@ paths: ["packages/**/*"]
 - **C6 Governance Laws (invariants for all time):**
   - c6-defaults-off-wasm: `DEFAULT_PACKS=["core"]`; wasm+heavy NEVER auto-loaded. `OPTIONAL_PACKS=["wasm","heavy"]` require explicit `attachPack()`. Enforced by packs/index.ts constants + C6.V1 gate.
   - c6-api-surface-lock: Every public package (`@bashkuna/core`,`commands-core`,`commands-wasm`) MUST have `toMatchInlineSnapshot` on `Object.keys(api).sort()`. Adding exports = update snapshot + bump minor. Removing = major. Enforced by `policy:api-semver` in `verify:fast`.
+  - c6-core-budget-cap: `packages/core/dist/core.js` MUST stay under hard byte cap (60KB). Enforced by `budget:core` (`scripts/check-size.mjs`) in `verify:fast`.
+  - c6-studio-initial-budget: Studio initial module graph from `dist/index.html` MUST stay under gzip cap (220KB), excluding deferred chunks. Enforced by `budget:studio-initial` (`scripts/check-initial-chunk.mjs`).
+  - c6-studio-wasm-manualchunk: Vite MUST emit deferred `wasm-pack-*.js` chunk for commands-wasm/pyodide/sql.js and MUST NOT preload it in initial HTML graph. Enforced by `vite.config.ts manualChunks` + `bundlecheck:studio-wasm-chunk`.
+  - c6-smoke-matrix: C6 matrix MUST run 3 independent legs (`core-only`, `studio-no-wasm`, `studio-wasm`) through single `test:c6` aggregate; no hidden coupling across legs.
   - c6-docs-from-manifests: `docs/commands.md` is generated ONLY via `mise run docgen` from `listCommandManifests(allPacks)`. Manual edits to docs/commands.md are overwritten on next docgen. Enforced by `renderManifestsToMd` as single render path.
   - c6-heavy-pack-seam: `PackKind="core"|"heavy"` in types.ts. Heavy packs MUST use `attachPack()` + declare `PackKind="heavy"`. Never add heavy commands directly to `DEFAULT_PACKS` or `allPacks`.
-  - c6-core-only-artifact-free: Default install (without `mise run wasm-assets`) MUST have 0 pyodide/sql-wasm artifacts. Enforced by `policy:core-only` gate run BEFORE `wasm-assets` in clean CI.
+  - c6-core-only-artifact-free: Core-only runtime path MUST have no wasm coupling (`@bashkuna/commands-wasm`,`pyodide`,`sql.js`) and install MUST NOT auto-run `wasm-assets`. Enforced by `policy:core-only` static contract checks.
