@@ -19,11 +19,12 @@ export interface WorkerBridge {
 // ── Env-detected factory ──────────────────────────────────────────────────────
 
 /**
- * Create env-detected WorkerBridge.
- * Browser: WebWorker (ST.C4.07). Node: worker_threads.Worker.
- * url is passed by caller (py.worker / sql.worker) – never hardcoded here.
+ * C4.T5.3: Shared env-detected backend select.
+ * Browser → WebWorker (ST.C4.07). Node → worker_threads.Worker.
+ * url is caller-supplied (py.worker / sql.worker) – never hardcoded here.
+ * Exported so future worker wrappers reuse without re-detecting environment.
  */
-async function createBridge(url: URL): Promise<WorkerBridge> {
+export async function createBridge(url: URL): Promise<WorkerBridge> {
   if (typeof Worker !== "undefined") {
     // Browser – Vite module worker (ST.C4.07)
     const w = new Worker(url, { type: "module" });
@@ -74,7 +75,9 @@ export class WorkerHost {
     });
   }
 
-  /** Create WorkerHost backed by env-detected worker at url. */
+  /** C4.T5.2: Create WorkerHost backed by env-detected worker at url.
+   * In browser context, createBridge ALWAYS uses WebWorker — no main-thread wasm eval.
+   * Guard is structural: only WorkerHost.call() reaches the worker; no direct loadPyodide/initSqlJs on main thread. */
   static async create(url: URL): Promise<WorkerHost> {
     return new WorkerHost(await createBridge(url));
   }

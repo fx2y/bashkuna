@@ -8,7 +8,7 @@ import type { CommandManifest, CommandPack } from "@bashkuna/commands-core";
 export const python3Manifest: CommandManifest = {
   name: "python3",
   pack: "wasm",
-  browser: "no",
+  browser: "ok",
   synopsis: "python3 [-c code] [file]",
   examples: ["python3 -c 'print(1+1)'"],
   tags: ["wasm", "python"],
@@ -19,7 +19,7 @@ export const python3Manifest: CommandManifest = {
 export const sqlite3Manifest: CommandManifest = {
   name: "sqlite3",
   pack: "wasm",
-  browser: "no",
+  browser: "ok",
   synopsis: "sqlite3 [db] [sql]",
   examples: ["sqlite3 :memory: 'SELECT 1'"],
   tags: ["wasm", "sql"],

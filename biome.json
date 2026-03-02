@@ -23,6 +23,14 @@
     }
   },
   "files": {
-    "ignore": ["node_modules", "dist", ".cache", "*.ok", "*.sqlite"]
+    "ignore": [
+      "node_modules",
+      "dist",
+      ".cache",
+      "*.ok",
+      "*.sqlite",
+      "packages/studio/public/pyodide",
+      "packages/studio/public/sqljs"
+    ]
   }
 }

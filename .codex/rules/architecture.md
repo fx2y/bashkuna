@@ -12,3 +12,9 @@ paths: ["packages/**/*"]
 - **sandboxd (REST/SSE):** POST /sandboxes, POST /cmds (201). SSE logs yield `{stream,data}`; done yields `{exitCode}`. Fetch bodies require `Uint8Array`. HTTP connections proactively closed (EPIPE prevention).
 - **Remote Files:** Tar payload ONLY (`files:write`/`download`). System `tar` binary. Paths 100% sandbox root-confined (traversal strictly rejected).
 - **Snapshots:** Copies workdir -> `snapshotId`. Server-scoped registry independent of live sandboxes.
+- **C4 Wasm Laws (invariants for all time):**
+  - c4-core-purity: `@bashkuna/core` and `commands-core` dist MUST have 0 pyodide/sql.js/.wasm tokens. Enforced by `bundlecheck:wasm-split`.
+  - c4-worker-only: wasm eval (pyodide/sql.js) MUST run in worker threads only; never on main thread. Enforced by WorkerHost + C4.V4 long-task check.
+  - c4-indexurl-explicit: `loadPyodide` MUST receive explicit `indexURL`; `initSqlJs` MUST receive explicit `locateFile`. No implicit default derivation from node_modules.
+  - c4-runtime-mutation: `attachPack`/`detachPack` are sole runtime registry mutation API. No other path modifies the registry post-construction.
+  - c4-browser-no-staging: `browser:"no"` manifests MUST NOT appear in `wasmPack.cmds` after C4.V1/V2 ship. Flipped to `"ok"` atomically with browser tests green.
