@@ -4,22 +4,27 @@
  * C5.T3.1–3.3: FileTree + VFS state + FSA adapter
  * C5.T4.1–4.4: SandboxLike contract + ProviderSelector + CommandPalette + WasmToggle
  */
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { CommandPalette, type PaletteCmd } from "./CommandPalette.js";
 import { InspectorPane, type InspectorHandle } from "./InspectorPane.js";
 import { ProviderSelector } from "./ProviderSelector.js";
+import type { SandboxLike } from "./sandbox-client.js";
+import { createProviderRuntimeRegistry, planRunFromEditor } from "./sandbox-runtime.js";
 import { TerminalPane, type TerminalPaneHandle } from "./TerminalPane.js";
 import { WasmToggle } from "./WasmToggle.js";
 import { FileTree, useCtrlS, useVfs } from "./vfs-state.js";
 import { FsaBackend } from "./vfs-backend.js";
-import { Bash } from "@bashkuna/commands-core/browser";
-import type { ProviderId } from "./provider-store.js";
+import { nextProvider, providerStore, qk, type ProviderId } from "./provider-store.js";
 
 const EditorPane = lazy(() => import("./EditorPane.js"));
 
-// Singleton Bash instance for wasm toggles (stateless commands only)
-const bash = new Bash();
 const fsaBackend = new FsaBackend();
+
+interface StudioAppHooks {
+  __studioSetEditorText?: (value: string) => void;
+  __studioGetEditorText?: () => string;
+  __studioGetSelectedPath?: () => string | null;
+}
 
 const shell: React.CSSProperties = {
   display: "grid",
@@ -41,10 +46,15 @@ export default function App() {
   const { state: vfs, openDir, selectFile, editFile, saveFile } = useVfs();
   const termRef = useRef<TerminalPaneHandle>(null);
   const inspRef = useRef<InspectorHandle>(null);
-  const [_provider, setProvider] = useState<ProviderId>("local");
+  const runtimeRef = useRef(createProviderRuntimeRegistry());
+  const sandboxRef = useRef<SandboxLike | null>(null);
+  const [provider, setProvider] = useState<ProviderId>(() => providerStore.get());
+  const [scratchText, setScratchText] = useState("// type here\n");
+  const providerPrevRef = useRef(provider);
+  const activeRuntime = runtimeRef.current[provider];
 
   // Current editor text = VFS selected file text (or empty)
-  const editorValue = vfs.selected ? (vfs.texts.get(vfs.selected) ?? "") : "// type here\n";
+  const editorValue = vfs.selected ? (vfs.texts.get(vfs.selected) ?? "") : scratchText;
 
   // Ctrl+S → save selected file to FSA
   const handleSave = useCallback(async () => {
@@ -52,9 +62,51 @@ export default function App() {
   }, [vfs.selected, saveFile]);
   useCtrlS(handleSave);
 
+  const ensureSandbox = useCallback(async () => {
+    if (sandboxRef.current) return sandboxRef.current;
+    const sandbox = await activeRuntime.createSandbox();
+    sandboxRef.current = sandbox;
+    return sandbox;
+  }, [activeRuntime]);
+
+  useEffect(() => {
+    if (providerPrevRef.current === provider) return;
+    const prev = providerPrevRef.current;
+    const activeSandbox = sandboxRef.current;
+    sandboxRef.current = null;
+    providerPrevRef.current = provider;
+    void activeSandbox?.stop();
+    inspRef.current?.clear();
+    termRef.current?.write(`\x1b[90m[provider ${prev} -> ${provider}]\x1b[0m\r\n`);
+  }, [provider]);
+
+  useEffect(
+    () => () => {
+      void sandboxRef.current?.stop();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const hooks = globalThis as typeof globalThis & StudioAppHooks;
+    hooks.__studioSetEditorText = (next) => {
+      if (vfs.selected) editFile(vfs.selected, next);
+      else setScratchText(next);
+    };
+    hooks.__studioGetEditorText = () =>
+      vfs.selected ? (vfs.texts.get(vfs.selected) ?? "") : scratchText;
+    hooks.__studioGetSelectedPath = () => vfs.selected;
+    return () => {
+      if (hooks.__studioSetEditorText) hooks.__studioSetEditorText = undefined;
+      if (hooks.__studioGetEditorText) hooks.__studioGetEditorText = undefined;
+      if (hooks.__studioGetSelectedPath) hooks.__studioGetSelectedPath = undefined;
+    };
+  }, [editFile, scratchText, vfs.selected, vfs.texts]);
+
   // C5.T4.3: palette dispatcher
   const handlePaletteCmd = useCallback(
     async (cmd: PaletteCmd) => {
+      const term = termRef.current;
       switch (cmd) {
         case "OpenFolder":
           await openDir(fsaBackend);
@@ -62,21 +114,52 @@ export default function App() {
         case "Save":
           await handleSave();
           break;
-        case "Run":
-          // ST.C5.10: run current editor buffer
-          termRef.current?.write(
-            "\x1b[33m[Run not connected to sandbox — provide SandboxLike]\x1b[0m\r\n",
-          );
+        case "Run": {
+          if (activeRuntime.capability !== "full") {
+            term?.write(
+              `\x1b[33m[provider ${provider} has capability=${activeRuntime.capability}; run disabled]\x1b[0m\r\n`,
+            );
+            break;
+          }
+          const plan = planRunFromEditor(vfs.selected, editorValue);
+          if (!plan) {
+            term?.write("\x1b[33m[Run skipped: editor buffer empty]\x1b[0m\r\n");
+            break;
+          }
+          try {
+            const sandbox = await ensureSandbox();
+            term?.write(`\x1b[90m$ ${plan.label}\x1b[0m\r\n`);
+            const code = await term?.runStream(sandbox, plan.cmd, plan.args);
+            term?.write(`\r\n\x1b[90m[exit ${code ?? 0}]\x1b[0m\r\n`);
+          } catch (e) {
+            term?.write(`\x1b[31m${String(e)}\x1b[0m\r\n`);
+          }
           break;
-        case "Snapshot":
-          termRef.current?.write("\x1b[33m[Snapshot: no active sandbox]\x1b[0m\r\n");
+        }
+        case "Snapshot": {
+          try {
+            const sandbox = await ensureSandbox();
+            if (!sandbox.snapshot) {
+              term?.write("\x1b[33m[Snapshot unsupported by provider]\x1b[0m\r\n");
+              break;
+            }
+            const { snapshotId } = await sandbox.snapshot();
+            localStorage.setItem(qk(provider, "snapshot:last").join(":"), snapshotId);
+            term?.write(`\x1b[32m[snapshot ${snapshotId}]\x1b[0m\r\n`);
+          } catch (e) {
+            term?.write(`\x1b[31m${String(e)}\x1b[0m\r\n`);
+          }
           break;
-        case "SwitchProvider":
-          // ProviderSelector handles its own state
+        }
+        case "SwitchProvider": {
+          const next = nextProvider(provider);
+          providerStore.set(next);
+          setProvider(next);
           break;
+        }
       }
     },
-    [openDir, handleSave],
+    [activeRuntime, editorValue, ensureSandbox, handleSave, openDir, provider, vfs.selected],
   );
 
   return (
@@ -93,8 +176,12 @@ export default function App() {
           padding: 0,
         }}
       >
-        <ProviderSelector onProviderChange={setProvider} />
-        <WasmToggle bash={bash} />
+        <ProviderSelector value={provider} onProviderChange={setProvider} />
+        <WasmToggle
+          bash={activeRuntime.bash}
+          storageKey={qk(provider, "wasm").join(":")}
+          data-testid="wasm-toggle"
+        />
       </div>
 
       {/* Left column: file tree spans rows 2-3 */}
@@ -131,7 +218,7 @@ export default function App() {
       >
         <EditorPane
           value={editorValue}
-          onChange={(text) => vfs.selected && editFile(vfs.selected, text)}
+          onChange={(text) => (vfs.selected ? editFile(vfs.selected, text) : setScratchText(text))}
           language={
             vfs.selected?.endsWith(".py")
               ? "python"

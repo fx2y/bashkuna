@@ -3,7 +3,7 @@
  * ST.C5.14 – toggling on/off dynamically loads/unloads wasm pack.
  * C4.T4.18 – attach/detach via Bash instance.
  */
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Bash } from "@bashkuna/commands-core/browser";
 
 const toggleStyle: React.CSSProperties = {
@@ -19,50 +19,66 @@ const toggleStyle: React.CSSProperties = {
 const labelStyle: React.CSSProperties = { cursor: "pointer", userSelect: "none" };
 
 export interface WasmToggleProps {
-  bash: Bash;
+  bash?: Bash;
+  storageKey?: string;
   "data-testid"?: string;
 }
 
-export function WasmToggle({ bash, "data-testid": testId }: WasmToggleProps) {
+const DEFAULT_STORAGE_KEY = "studio.wasm";
+
+function readState(storageKey: string): { python: boolean; sqlite: boolean } {
+  const raw = localStorage.getItem(storageKey);
+  if (!raw) return { python: false, sqlite: false };
+  try {
+    const parsed = JSON.parse(raw) as { python?: boolean; sqlite?: boolean };
+    return { python: !!parsed.python, sqlite: !!parsed.sqlite };
+  } catch {
+    return { python: false, sqlite: false };
+  }
+}
+
+export function WasmToggle({ bash, storageKey, "data-testid": testId }: WasmToggleProps) {
+  const key = storageKey ?? DEFAULT_STORAGE_KEY;
   const [python, setPython] = useState(false);
   const [sqlite, setSqlite] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const applyToggle = useCallback(
-    async (nextPython: boolean, nextSqlite: boolean) => {
+  useEffect(() => {
+    const state = readState(key);
+    setPython(state.python);
+    setSqlite(state.sqlite);
+  }, [key]);
+
+  useEffect(() => {
+    localStorage.setItem(key, JSON.stringify({ python, sqlite }));
+  }, [key, python, sqlite]);
+
+  useEffect(() => {
+    if (!bash) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const sync = async () => {
       setLoading(true);
       try {
-        if (nextPython || nextSqlite) {
+        if (python || sqlite) {
           // ST.C5.14: lazy import commands-wasm only when toggled on
           const { wasmPack } = await import("@bashkuna/commands-wasm");
-          bash.attachPack(wasmPack);
+          if (!cancelled) bash.attachPack(wasmPack);
         } else {
           bash.detachPack("wasm");
         }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    },
-    [bash],
-  );
-
-  const togglePython = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const next = e.target.checked;
-      setPython(next);
-      await applyToggle(next, sqlite);
-    },
-    [sqlite, applyToggle],
-  );
-
-  const toggleSqlite = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const next = e.target.checked;
-      setSqlite(next);
-      await applyToggle(python, next);
-    },
-    [python, applyToggle],
-  );
+    };
+    void sync();
+    return () => {
+      cancelled = true;
+      bash.detachPack("wasm");
+    };
+  }, [bash, python, sqlite]);
 
   return (
     <div data-testid={testId ?? "wasm-toggle"} style={toggleStyle}>
@@ -71,8 +87,8 @@ export function WasmToggle({ bash, "data-testid": testId }: WasmToggleProps) {
         <input
           type="checkbox"
           checked={python}
-          onChange={togglePython}
-          disabled={loading}
+          onChange={(e) => setPython(e.target.checked)}
+          disabled={loading || !bash}
           data-testid="wasm-toggle-python"
         />{" "}
         python3
@@ -81,13 +97,14 @@ export function WasmToggle({ bash, "data-testid": testId }: WasmToggleProps) {
         <input
           type="checkbox"
           checked={sqlite}
-          onChange={toggleSqlite}
-          disabled={loading}
+          onChange={(e) => setSqlite(e.target.checked)}
+          disabled={loading || !bash}
           data-testid="wasm-toggle-sqlite"
         />{" "}
         sqlite3
       </label>
       {loading && <span style={{ color: "#666" }}>loading…</span>}
+      {!bash && <span style={{ color: "#666" }}>provider unsupported</span>}
     </div>
   );
 }

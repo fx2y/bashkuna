@@ -15,16 +15,18 @@ const selectStyle: React.CSSProperties = {
 };
 
 export interface ProviderSelectorProps {
+  value?: ProviderId;
   onProviderChange?: (id: ProviderId) => void;
 }
 
-export function ProviderSelector({ onProviderChange }: ProviderSelectorProps) {
-  const [provider, setProvider] = useState<ProviderId>(providerStore.get);
+export function ProviderSelector({ value, onProviderChange }: ProviderSelectorProps) {
+  const [localProvider, setLocalProvider] = useState<ProviderId>(providerStore.get);
+  const provider = value ?? localProvider;
 
   const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value as ProviderId;
     providerStore.set(id);
-    setProvider(id);
+    if (value == null) setLocalProvider(id);
     onProviderChange?.(id);
   };
 

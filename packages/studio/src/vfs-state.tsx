@@ -3,7 +3,7 @@
  * VFS snapshot is source of truth; FsaBackend syncs in/out.
  * debounced onChange → dirty marker; Ctrl+S → explicit FSA write.
  */
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { VfsBackend, VfsEntry } from "./vfs-backend.js";
 
 // ── VFS state ─────────────────────────────────────────────────────────────────
@@ -75,6 +75,11 @@ export interface UseVfsReturn {
 
 export function useVfs(): UseVfsReturn {
   const [state, dispatch] = useReducer(vfsReducer, initialVfs);
+  const stateRef = useRef(state);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const openDir = useCallback(async (backend: VfsBackend) => {
     const dirName = await backend.open();
@@ -89,14 +94,11 @@ export function useVfs(): UseVfsReturn {
     [],
   );
 
-  const saveFile = useCallback(
-    async (backend: VfsBackend, path: string) => {
-      const text = state.texts.get(path) ?? "";
-      await backend.write({ path, text });
-      dispatch({ type: "saved", path });
-    },
-    [state.texts],
-  );
+  const saveFile = useCallback(async (backend: VfsBackend, path: string) => {
+    const text = stateRef.current.texts.get(path) ?? "";
+    await backend.write({ path, text });
+    dispatch({ type: "saved", path });
+  }, []);
 
   return { state, openDir, selectFile, editFile, saveFile };
 }

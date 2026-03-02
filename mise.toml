@@ -59,6 +59,8 @@ echo ok > .wasm-assets.ok
 sources = [
   "packages/commands-wasm/node_modules/pyodide/**/*",
   "packages/commands-wasm/node_modules/sql.js/dist/sql-wasm.wasm",
+  "packages/commands-wasm/node_modules/sql.js/dist/sql-wasm-browser.wasm",
+  "packages/commands-wasm/node_modules/sql.js/dist/sql-wasm-browser.js",
   "scripts/copy-pyodide.mjs",
   "scripts/copy-sqljs.mjs",
 ]
@@ -66,6 +68,8 @@ outputs = [
   ".wasm-assets.ok",
   "packages/studio/public/pyodide/**/*",
   "packages/studio/public/sqljs/sql-wasm.wasm",
+  "packages/studio/public/sqljs/sql-wasm-browser.wasm",
+  "packages/studio/public/sqljs/sql-wasm-browser.js",
 ]
 
 # ── fmt ──────────────────────────────────────────────────────────────────────

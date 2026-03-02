@@ -5,6 +5,7 @@
  */
 import type { BashCommand, BashCommandContext } from "@bashkuna/commands-core";
 import type { ExecResult } from "@bashkuna/core";
+import { defaultSqlBaseURL, defaultSqlWorkerURL } from "../asset-url.js";
 import { WorkerHost } from "../worker-host.js";
 import type { SqlExecResult } from "../workers/sql.worker.js";
 
@@ -59,11 +60,11 @@ export function makeSqlite3Command(
 
 // ── Default export (real worker) ─────────────────────────────────────────────
 
-const _workerUrl = new URL("../workers/sql.worker.js", import.meta.url);
-/** Node: sql.js wasm from package node_modules dist; browser: override with sqlLocateFile. */
-const _sqlBase = new URL("../../node_modules/sql.js/dist/", import.meta.url).href;
+const _workerUrl = defaultSqlWorkerURL();
+const _sqlBase = defaultSqlBaseURL();
+const _workerType = typeof location !== "undefined" ? "classic" : undefined;
 
 export const sqlite3Command: BashCommand = makeSqlite3Command(
-  () => WorkerHost.create(_workerUrl),
+  () => WorkerHost.create(_workerUrl, _workerType ? { workerType: _workerType } : undefined),
   _sqlBase,
 );

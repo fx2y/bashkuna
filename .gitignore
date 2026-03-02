@@ -21,14 +21,31 @@ mise.*.local.toml
 .bundlecheck.ok
 .bundlecheck-core.ok
 .bundlecheck-commands-browser.ok
+.bundlecheck-studio-wasm-chunk.ok
 .verify-fast.ok
 .verify.ok
 .policy-scripts.ok
+.policy-playwright-install.ok
+.policy-core-only.ok
+.policy-api-semver.ok
+.docgen.ok
+.wasm-assets.ok
+.test-c2.ok
+.test-c3.ok
+.test-c4.ok
+.test-c5.ok
+.test-c6.ok
+.test-c6-core-only.ok
+.test-c6-studio-no-wasm.ok
+.test-c6-studio-wasm.ok
+.budget-core.ok
+.budget-studio-initial.ok
 
 # playwright
 test-results/
 playwright-report/
 .cache/
+.wrangler/
 
 # env
 .env

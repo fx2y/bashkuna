@@ -9,6 +9,7 @@ import { useEffect, useImperativeHandle, useRef } from "react";
 import { Terminal } from "xterm";
 import "xterm/css/xterm.css";
 import type { SandboxLike } from "./sandbox-client.js";
+import { drainLogStream } from "./terminal-stream.js";
 
 const containerStyle: React.CSSProperties = {
   flex: 1,
@@ -74,9 +75,7 @@ export function TerminalPane({
       async runStream(sandbox: SandboxLike, cmd: string, args?: string[]): Promise<number> {
         const term = termRef.current;
         if (!term) throw new Error("TerminalPane: not mounted");
-        let exitCode = 0;
-        const gen = sandbox.runCommand(cmd, args);
-        for await (const entry of gen) {
+        return drainLogStream(sandbox.runCommand(cmd, args), (entry) => {
           if (entry.stream === "stdout") {
             term.write(entry.data);
             onEvent?.("stdout", entry.data);
@@ -85,11 +84,7 @@ export function TerminalPane({
             term.write(`\x1b[31m${entry.data}\x1b[0m`);
             onEvent?.("stderr", entry.data);
           }
-        }
-        // Generator return value is exit code
-        const result = await gen.return(0);
-        exitCode = typeof result.value === "number" ? result.value : 0;
-        return exitCode;
+        });
       },
     }),
     [onEvent],

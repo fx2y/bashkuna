@@ -5,7 +5,6 @@ import type { LogEntry } from "@bashkuna/core";
  * ST.C4.10: dispatcher; ST.C4.11: init singleton; ST.C4.12: exec bridge.
  * Single-op contract: one exec at a time; no concurrent call mux needed.
  */
-import { loadPyodide } from "pyodide";
 import type { Nfy, Req, Res } from "../rpc.js";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -22,7 +21,13 @@ export type PyExecResult = {
 
 // ── Singleton state (ST.C4.11) ───────────────────────────────────────────────
 
-let _py: Awaited<ReturnType<typeof loadPyodide>> | undefined;
+type PyodideRuntime = {
+  runPythonAsync(code: string): Promise<unknown>;
+  setStdin(opts: { stdin: () => string | null }): void;
+  FS: { writeFile(path: string, content: string): void };
+};
+
+let _py: PyodideRuntime | undefined;
 let _stdout = "";
 let _stderr = "";
 /** Per-exec log emitter; null between execs. */
@@ -33,7 +38,10 @@ let _logCb: ((e: LogEntry) => void) | null = null;
 /** C4.T3.1: Idempotent init. Rejects missing indexURL (done_when gate). */
 const init = async ({ indexURL }: PyInitParams): Promise<boolean> => {
   if (!indexURL) throw new Error("py: indexURL required");
-  _py ??= await loadPyodide({
+  const loader = isBrowserWorkerRuntime()
+    ? (await import(/* @vite-ignore */ `${indexURL}pyodide.mjs`)).loadPyodide
+    : (await import("pyodide")).loadPyodide;
+  _py ??= await loader({
     indexURL,
     stdout: (line: string) => {
       const data = `${line}\n`;
@@ -106,11 +114,15 @@ const dispatch = async (req: Req): Promise<void> => {
 
 let _post: (msg: Nfy | Res) => void = () => {};
 
-if (
-  typeof WorkerGlobalScope !== "undefined" &&
-  // biome-ignore lint/suspicious/noExplicitAny: runtime check
-  (globalThis as any) instanceof WorkerGlobalScope
-) {
+function isBrowserWorkerRuntime(): boolean {
+  return (
+    typeof WorkerGlobalScope !== "undefined" &&
+    // biome-ignore lint/suspicious/noExplicitAny: runtime check
+    (globalThis as any) instanceof WorkerGlobalScope
+  );
+}
+
+if (isBrowserWorkerRuntime()) {
   // Browser WebWorker (ST.C4.07)
   _post = (msg) => (self as DedicatedWorkerGlobalScope).postMessage(msg);
   (self as DedicatedWorkerGlobalScope).onmessage = (ev) => {

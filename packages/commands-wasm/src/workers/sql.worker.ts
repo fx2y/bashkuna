@@ -32,9 +32,13 @@ let _db: SqlDatabase | undefined;
 const init = async ({ locateFile }: SqlInitParams): Promise<boolean> => {
   if (!locateFile) throw new Error("sql: locateFile base URL required");
   if (!_SQL) {
-    // sql.js ships as CJS with a default-export factory; dynamic import handles both CJS/ESM.
+    // Browser worker self-hosts sql.js browser build; Node worker uses package import.
     // biome-ignore lint/suspicious/noExplicitAny: sql.js has no bundled types
-    const mod = (await import("sql.js" as string)) as any;
+    const mod = (
+      isBrowserWorkerRuntime()
+        ? await import(/* @vite-ignore */ `${locateFile}sql-wasm-browser.js`)
+        : await import("sql.js" as string)
+    ) as any;
     const initSqlJs: (opts: unknown) => Promise<SqlJsStatic> = mod.default ?? mod;
     _SQL = await initSqlJs({ locateFile: (f: string) => `${locateFile}${f}` });
   }
@@ -89,11 +93,15 @@ const dispatch = async (req: Req): Promise<void> => {
 
 let _post: (msg: Res) => void = () => {};
 
-if (
-  typeof WorkerGlobalScope !== "undefined" &&
-  // biome-ignore lint/suspicious/noExplicitAny: runtime check
-  (globalThis as any) instanceof WorkerGlobalScope
-) {
+function isBrowserWorkerRuntime(): boolean {
+  return (
+    typeof WorkerGlobalScope !== "undefined" &&
+    // biome-ignore lint/suspicious/noExplicitAny: runtime check
+    (globalThis as any) instanceof WorkerGlobalScope
+  );
+}
+
+if (isBrowserWorkerRuntime()) {
   // Browser WebWorker (ST.C4.07)
   _post = (msg) => (self as DedicatedWorkerGlobalScope).postMessage(msg);
   (self as DedicatedWorkerGlobalScope).onmessage = (ev) => {

@@ -5,6 +5,7 @@
  */
 import type { BashCommand, BashCommandContext } from "@bashkuna/commands-core";
 import type { ExecResult } from "@bashkuna/core";
+import { defaultPyIndexURL, defaultPyWorkerURL } from "../asset-url.js";
 import { WorkerHost } from "../worker-host.js";
 import type { PyExecResult } from "../workers/py.worker.js";
 
@@ -39,20 +40,44 @@ export function makePython3Command(
     }
     const code = ctx.args[cIdx + 1] as string;
 
-    const r = await host.call<PyExecResult>("exec", {
-      code,
-      stdin: ctx.stdin || undefined,
+    // Public py-worker emits stdout/stderr as Nfy and may only return {exitCode};
+    // typed py.worker returns full PyExecResult. Support both shapes.
+    let nfyStdout = "";
+    let nfyStderr = "";
+    let nfyExitCode: number | undefined;
+    const unsub = host.onNotify((n) => {
+      if (n.t === "stdout") nfyStdout += n.d;
+      else if (n.t === "stderr") nfyStderr += n.d;
+      else if (
+        n.t === "done" &&
+        typeof n.d === "object" &&
+        n.d != null &&
+        "exitCode" in n.d &&
+        typeof (n.d as { exitCode?: unknown }).exitCode === "number"
+      ) {
+        nfyExitCode = (n.d as { exitCode: number }).exitCode;
+      }
     });
-
-    return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+    try {
+      const r = await host.call<Partial<PyExecResult> & { exitCode?: number }>("exec", {
+        code,
+        stdin: ctx.stdin || undefined,
+      });
+      return {
+        stdout: typeof r.stdout === "string" ? r.stdout : nfyStdout,
+        stderr: typeof r.stderr === "string" ? r.stderr : nfyStderr,
+        exitCode: typeof r.exitCode === "number" ? r.exitCode : (nfyExitCode ?? 0),
+      };
+    } finally {
+      unsub();
+    }
   };
 }
 
 // ── Default export (real worker) ─────────────────────────────────────────────
 
-const _workerUrl = new URL("../workers/py.worker.js", import.meta.url);
-/** Node: pyodide from package node_modules; browser: override with pyIndexURL at attach time. */
-const _indexURL = new URL("../../node_modules/pyodide/", import.meta.url).href;
+const _workerUrl = defaultPyWorkerURL();
+const _indexURL = defaultPyIndexURL();
 
 export const python3Command: BashCommand = makePython3Command(
   () => WorkerHost.create(_workerUrl),

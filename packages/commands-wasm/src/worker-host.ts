@@ -24,10 +24,13 @@ export interface WorkerBridge {
  * url is caller-supplied (py.worker / sql.worker) – never hardcoded here.
  * Exported so future worker wrappers reuse without re-detecting environment.
  */
-export async function createBridge(url: URL): Promise<WorkerBridge> {
+export async function createBridge(
+  url: URL,
+  opts?: { workerType?: "module" | "classic" },
+): Promise<WorkerBridge> {
   if (typeof Worker !== "undefined") {
     // Browser – Vite module worker (ST.C4.07)
-    const w = new Worker(url, { type: "module" });
+    const w = new Worker(url, { type: opts?.workerType ?? "module" });
     return {
       post: (msg) => w.postMessage(msg),
       onMsg: (fn) => {
@@ -78,8 +81,8 @@ export class WorkerHost {
   /** C4.T5.2: Create WorkerHost backed by env-detected worker at url.
    * In browser context, createBridge ALWAYS uses WebWorker — no main-thread wasm eval.
    * Guard is structural: only WorkerHost.call() reaches the worker; no direct loadPyodide/initSqlJs on main thread. */
-  static async create(url: URL): Promise<WorkerHost> {
-    return new WorkerHost(await createBridge(url));
+  static async create(url: URL, opts?: { workerType?: "module" | "classic" }): Promise<WorkerHost> {
+    return new WorkerHost(await createBridge(url, opts));
   }
 
   /** Inject a pre-built bridge (for tests or custom backends). */
@@ -89,6 +92,11 @@ export class WorkerHost {
 
   /** RPC call (ST.C4.09). Resolves with Res.d or rejects with Res.e message. */
   call<T = unknown>(m: string, p?: unknown): Promise<T> {
+    if (this.inflight.size > 0) {
+      return Promise.reject(
+        new Error("WorkerHost supports one active call at a time (Nfy messages are untagged)"),
+      );
+    }
     return new Promise<T>((ok, err) => {
       const id = ++this.seq;
       this.inflight.set(id, (r) => (r.ok ? ok(r.d as T) : err(new Error(r.e ?? "rpc error"))));

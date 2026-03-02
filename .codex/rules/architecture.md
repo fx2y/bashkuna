@@ -11,6 +11,7 @@ paths: ["packages/**/*"]
 - **Lifecycle:** Detached vs non-detached. `signal` aborts via `kill("SIGTERM")`. Signals explicit across network.
 - **sandboxd (REST/SSE):** POST /sandboxes, POST /cmds (201). SSE logs yield `{stream,data}`; done yields `{exitCode}`. Fetch bodies require `Uint8Array`. HTTP connections proactively closed (EPIPE prevention).
 - **Remote Files:** Tar payload ONLY (`files:write`/`download`). System `tar` binary. Paths 100% sandbox root-confined (traversal strictly rejected).
+- **Tar Child I/O:** `runTar()` stdin close races (`EPIPE`/`ERR_STREAM_DESTROYED`) are non-fatal and MUST be ignored; all other stdin/process errors remain hard failures.
 - **Snapshots:** Copies workdir -> `snapshotId`. Server-scoped registry independent of live sandboxes.
 - **C4 Wasm Laws (invariants for all time):**
   - c4-core-purity: `@bashkuna/core` and `commands-core` dist MUST have 0 pyodide/sql.js/.wasm tokens. Enforced by `bundlecheck:wasm-split`.
@@ -24,9 +25,13 @@ paths: ["packages/**/*"]
   - c5-monaco-local-assets: Monaco MUST be served from `@tomjs/vite-plugin-monaco-editor` local mode (`monaco({local:true})`). Zero CDN requests for monaco assets allowed. Enforced by C5.V2 smoke test (no 404 + no external CDN URLs).
   - c5-sqljs-both-wasm: `scripts/copy-sqljs.mjs` MUST copy both `sql-wasm.wasm` AND `sql-wasm-browser.wasm`. `sql-wasm-browser.js` locateFile requests `sql-wasm-browser.wasm` (not `sql-wasm.wasm`). Missing file→Vite SPA fallback returns HTML→wasm magic mismatch.
   - c5-editor-lazy: `EditorPane` MUST remain a `lazy()` import. Monaco ESM chunk ≥3MB; never include in initial bundle.
-  - c5-spa-fallback-mask: Vite preview returns `index.html` (not 404) for unknown paths. Missing `public/` assets fail silently as wasm/fetch errors—diagnose via Network tab.  - c5-browser-bash-not-root: Studio MUST import `Bash` from `@bashkuna/commands-core/browser` NOT root. Root exports `nodeFsContext` (node:fs/promises) → Vite browser build error.
+  - c5-spa-fallback-mask: Vite preview returns `index.html` (not 404) for unknown paths. Missing `public/` assets fail silently as wasm/fetch errors—diagnose via Network tab.
+  - c5-browser-bash-not-root: Studio MUST import `Bash` from `@bashkuna/commands-core/browser` NOT root. Root exports `nodeFsContext` (node:fs/promises) → Vite browser build error.
   - c5-sandboxlike-only: UI NEVER imports provider internals. ONLY `SandboxLike` interface from `sandbox-client.ts`. `runCommand` returns `AsyncGenerator<LogEntry,number,void>`.
+  - c5-provider-runtime-registry: Provider runtime is registry-driven; `local` is full-capability, `docker`/`remote` are explicit stubs. Provider switch MUST stop active sandbox, clear inspector, and scope persisted keys by provider id.
+  - c5-terminal-exitcode-terminal-value: Terminal run path MUST consume async iterator manually and return `done.value` exit code. Calling `gen.return(0)` after `for await` is forbidden (masks nonzero exits).
   - c5-vfsbackend-seam: `VfsBackend` interface is the ONLY abstraction imported by vfs-state.tsx. `FsaBackend`/`ZipBackend` are implementation details. Enables zip/cloud backends without UI changes.
+  - c5-vfs-save-latest-state: Save path MUST read latest VFS buffer state (ref-backed), never closure-captured snapshots. Prevents Ctrl+S/save races writing stale file content.
   - c5-fsa-parallel-reads: FSA dir reads MUST collect all `getFile().then(f=>f.text())` promises BEFORE `Promise.all()`. Never `await` inside `forEach`/`for-of` per entry. See `_collectEntries` in `vfs-backend.ts`.
   - c5-xterm-loadAddon-before-open: `term.loadAddon(fit)` MUST be called BEFORE `term.open(el)`. Reversing order causes `fit()` to throw (addon not attached).
   - c5-wasm-toggle-lazy: `WasmToggle` MUST `import("@bashkuna/commands-wasm")` dynamically. Never static import in studio bundle (wasm boot cost on every page load).
@@ -38,6 +43,6 @@ paths: ["packages/**/*"]
   - c6-studio-initial-budget: Studio initial module graph from `dist/index.html` MUST stay under gzip cap (220KB), excluding deferred chunks. Enforced by `budget:studio-initial` (`scripts/check-initial-chunk.mjs`).
   - c6-studio-wasm-manualchunk: Vite MUST emit deferred `wasm-pack-*.js` chunk for commands-wasm/pyodide/sql.js and MUST NOT preload it in initial HTML graph. Enforced by `vite.config.ts manualChunks` + `bundlecheck:studio-wasm-chunk`.
   - c6-smoke-matrix: C6 matrix MUST run 3 independent legs (`core-only`, `studio-no-wasm`, `studio-wasm`) through single `test:c6` aggregate; no hidden coupling across legs.
-  - c6-docs-from-manifests: `docs/commands.md` is generated ONLY via `mise run docgen` from `listCommandManifests(allPacks)`. Manual edits to docs/commands.md are overwritten on next docgen. Enforced by `renderManifestsToMd` as single render path.
+  - c6-docs-from-manifests: `docs/commands.md` is generated ONLY via `mise run docgen` from `listCommandManifests(allPacks)`. Manual edits to docs/commands.md are overwritten on next docgen. Scope is docs/manifest rendering paths only (IDE action palette is intentionally separate UX state).
   - c6-heavy-pack-seam: `PackKind="core"|"heavy"` in types.ts. Heavy packs MUST use `attachPack()` + declare `PackKind="heavy"`. Never add heavy commands directly to `DEFAULT_PACKS` or `allPacks`.
   - c6-core-only-artifact-free: Core-only runtime path MUST have no wasm coupling (`@bashkuna/commands-wasm`,`pyodide`,`sql.js`) and install MUST NOT auto-run `wasm-assets`. Enforced by `policy:core-only` static contract checks.

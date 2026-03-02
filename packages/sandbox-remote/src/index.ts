@@ -230,12 +230,38 @@ class RemoteCommand implements ICommand {
 function runTar(args: string[], stdinBuf?: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const proc = spawn("tar", args, { stdio: ["pipe", "pipe", "pipe"] });
-    const chunks: Buffer[] = [];
-    proc.stdout?.on("data", (c: Buffer) => chunks.push(c));
-    proc.on("close", (code) =>
-      code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`tar exit ${code}`)),
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let settled = false;
+    const settle = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      cb();
+    };
+
+    proc.once("error", (e) => settle(() => reject(e)));
+    proc.stdout?.on("data", (c: Buffer) => out.push(c));
+    proc.stderr?.on("data", (c: Buffer) => err.push(c));
+    proc.once("close", (code, signal) =>
+      settle(() => {
+        if (code === 0) {
+          resolve(Buffer.concat(out));
+          return;
+        }
+        const stderr = Buffer.concat(err).toString("utf8").trim();
+        const status = code == null ? `signal ${signal ?? "unknown"}` : `exit ${code}`;
+        reject(new Error(stderr ? `tar ${status}: ${stderr}` : `tar ${status}`));
+      }),
     );
-    proc.stdin?.end(stdinBuf ?? Buffer.alloc(0));
+
+    const stdin = proc.stdin;
+    if (!stdin) return;
+    // tar may exit before reading stdin; ignore broken-pipe races.
+    stdin.once("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "EPIPE" || e.code === "ERR_STREAM_DESTROYED") return;
+      settle(() => reject(e));
+    });
+    stdin.end(stdinBuf ?? Buffer.alloc(0));
   });
 }
 

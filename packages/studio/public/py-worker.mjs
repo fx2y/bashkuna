@@ -31,6 +31,7 @@ const api = {
   async exec({ code, stdin }) {
     if (!_py) throw new Error("py: not initialized");
     _logCb = (nfy) => self.postMessage(nfy);
+    let exitCode = 0;
     try {
       if (stdin) {
         const lines = stdin.split("\n");
@@ -41,11 +42,12 @@ const api = {
     } catch (e) {
       const msg = `${String(e)}\n`;
       self.postMessage({ t: "stderr", d: msg });
+      exitCode = 1;
     } finally {
       _logCb = null;
     }
-    self.postMessage({ t: "done", d: { exitCode: 0 } });
-    return { exitCode: 0 };
+    self.postMessage({ t: "done", d: { exitCode } });
+    return { exitCode };
   },
 };
 

@@ -50,12 +50,21 @@ describe("WorkerHost.call", () => {
     const { bridge, sent, emit } = makeBridge();
     const host = WorkerHost.fromBridge(bridge);
     const p1 = host.call("a");
+    emit({ id: sent[0]?.id, ok: true, d: "A" });
     const p2 = host.call("b");
     emit({ id: sent[1]?.id, ok: true, d: "B" });
-    emit({ id: sent[0]?.id, ok: true, d: "A" });
     expect(await p1).toBe("A");
     expect(await p2).toBe("B");
     expect(sent[0]?.id).not.toBe(sent[1]?.id);
+  });
+
+  it("rejects concurrent calls because Nfy stream has no request id", async () => {
+    const { bridge, sent, emit } = makeBridge();
+    const host = WorkerHost.fromBridge(bridge);
+    const p1 = host.call("first");
+    await expect(host.call("second")).rejects.toThrow("one active call at a time");
+    emit({ id: sent[0]?.id, ok: true, d: "done" });
+    await expect(p1).resolves.toBe("done");
   });
 });
 
