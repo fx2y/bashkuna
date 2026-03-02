@@ -505,7 +505,7 @@ describe("pack model", () => {
   });
 });
 
-// ── API surface lock (C2.E2, ST.C2.12) ────────────────────────────────────────
+// ── API surface lock (C2.E2, C6.T1.2, ST.C2.12) ──────────────────────────────
 
 describe("@bashkuna/commands-core API surface", () => {
   it("exported keys match snapshot", () => {
@@ -528,7 +528,25 @@ describe("@bashkuna/commands-core API surface", () => {
         "readInputFilesBytes",
         "readInputFilesText",
         "registerBuiltins",
+        "renderManifestsToMd",
         "stringsCommand",
+      ]
+    `);
+  });
+});
+
+// ── @bashkuna/commands-core/packs API surface lock (C6.T1.2) ─────────────────
+
+import * as packsApi from "./packs/index.js";
+
+describe("@bashkuna/commands-core/packs API surface", () => {
+  it("exported keys match snapshot", () => {
+    expect(Object.keys(packsApi).sort()).toMatchInlineSnapshot(`
+      [
+        "DEFAULT_PACKS",
+        "OPTIONAL_PACKS",
+        "allPacks",
+        "pack_core_io",
       ]
     `);
   });

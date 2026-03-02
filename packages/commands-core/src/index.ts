@@ -17,6 +17,7 @@ export {
   filterBrowser,
   listCommandManifests,
   helpJson,
+  renderManifestsToMd,
 } from "./registry.js";
 export type {
   BashCommand,
@@ -27,4 +28,5 @@ export type {
   CommandManifest,
   CommandPack,
   BrowserFlag,
+  PackKind,
 } from "./types.js";

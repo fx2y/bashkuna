@@ -31,3 +31,9 @@ paths: ["packages/**/*"]
   - c5-xterm-loadAddon-before-open: `term.loadAddon(fit)` MUST be called BEFORE `term.open(el)`. Reversing order causes `fit()` to throw (addon not attached).
   - c5-wasm-toggle-lazy: `WasmToggle` MUST `import("@bashkuna/commands-wasm")` dynamically. Never static import in studio bundle (wasm boot cost on every page load).
   - c5-mise-playwright-abspath: `PLAYWRIGHT_BROWSERS_PATH` in mise tasks MUST be `"$PWD/.cache/ms-playwright"` (absolute). `pnpm -C <pkg>` changes CWD to pkg dir; relative path silently misroutes browser lookup.
+- **C6 Governance Laws (invariants for all time):**
+  - c6-defaults-off-wasm: `DEFAULT_PACKS=["core"]`; wasm+heavy NEVER auto-loaded. `OPTIONAL_PACKS=["wasm","heavy"]` require explicit `attachPack()`. Enforced by packs/index.ts constants + C6.V1 gate.
+  - c6-api-surface-lock: Every public package (`@bashkuna/core`,`commands-core`,`commands-wasm`) MUST have `toMatchInlineSnapshot` on `Object.keys(api).sort()`. Adding exports = update snapshot + bump minor. Removing = major. Enforced by `policy:api-semver` in `verify:fast`.
+  - c6-docs-from-manifests: `docs/commands.md` is generated ONLY via `mise run docgen` from `listCommandManifests(allPacks)`. Manual edits to docs/commands.md are overwritten on next docgen. Enforced by `renderManifestsToMd` as single render path.
+  - c6-heavy-pack-seam: `PackKind="core"|"heavy"` in types.ts. Heavy packs MUST use `attachPack()` + declare `PackKind="heavy"`. Never add heavy commands directly to `DEFAULT_PACKS` or `allPacks`.
+  - c6-core-only-artifact-free: Default install (without `mise run wasm-assets`) MUST have 0 pyodide/sql-wasm artifacts. Enforced by `policy:core-only` gate run BEFORE `wasm-assets` in clean CI.

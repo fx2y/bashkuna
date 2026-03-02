@@ -256,6 +256,50 @@ sources = [
 ]
 outputs = [".policy-playwright-install.ok"]
 
+# ── policy:api-semver ────────────────────────────────────────────────────────
+[tasks."policy:api-semver"]
+description = "C6.T1.3: every public package has toMatchInlineSnapshot API lock; breaks fail CI (ST.C6.03)"
+run = """
+node scripts/check-api-semver.mjs
+echo ok > .policy-api-semver.ok
+"""
+sources = [
+  "scripts/check-api-semver.mjs",
+  "packages/core/src/index.test.ts",
+  "packages/commands-core/src/bash.test.ts",
+  "packages/commands-wasm/src/api.test.ts",
+]
+outputs = [".policy-api-semver.ok"]
+
+# ── policy:core-only ─────────────────────────────────────────────────────────
+[tasks."policy:core-only"]
+description = "C6.T0.2/C6.V1: assert zero wasm payload artifacts in default install (ST.C6.09). Run BEFORE wasm-assets."
+run = """
+node scripts/assert-core-only.mjs
+echo ok > .policy-core-only.ok
+"""
+sources = [
+  "scripts/assert-core-only.mjs",
+  "packages/studio/public",
+]
+outputs = [".policy-core-only.ok"]
+
+# ── docgen ───────────────────────────────────────────────────────────────────
+[tasks.docgen]
+description = "C6.T4.1: generate docs/commands.md from listCommandManifests (ST.C6.08)"
+depends = ["build"]
+run = """
+node scripts/gen-docs.mjs
+echo ok > .docgen.ok
+"""
+sources = [
+  "scripts/gen-docs.mjs",
+  "packages/commands-core/dist/index.js",
+  "packages/commands-core/dist/packs/index.js",
+  "packages/commands-core/dist/registry.js",
+]
+outputs = [".docgen.ok", "docs/commands.md"]
+
 # ── test:c2 ─────────────────────────────────────────────────────────────────
 [tasks."test:c2"]
 description = "C2 contract tests: help JSON, load-count gate, perf smoke (C2.E5, ST.C2.17)"
@@ -374,7 +418,7 @@ outputs = [
 ]
 
 [tasks."verify:fast"]
-description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+bundlecheck:wasm-split+policy:packs+policy:playwright-install+test:c2+test:c3"
+description = "fmt+lint+type+unit+api-surface+bundlecheck+bundlecheck:core+bundlecheck:commands-browser+bundlecheck:wasm-split+policy:packs+policy:playwright-install+policy:api-semver+test:c2+test:c3"
 depends = [
   "fmt",
   "lint",
@@ -388,6 +432,7 @@ depends = [
   "policy:scripts",
   "policy:packs",
   "policy:playwright-install",
+  "policy:api-semver",
   "test:c2",
   "test:c3",
 ]
@@ -408,6 +453,7 @@ sources = [
   ".policy-scripts.ok",
   ".policy-packs.ok",
   ".policy-playwright-install.ok",
+  ".policy-api-semver.ok",
   ".test-c2.ok",
   ".test-c3.ok",
 ]

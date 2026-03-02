@@ -60,6 +60,25 @@ export const helpJson = (packs: CommandPack[]): string =>
   JSON.stringify(listCommandManifests(packs));
 
 /**
+ * Render manifests to markdown for docs generation.
+ * Single source of truth for command docs; used by gen-docs and any UI markdown renderer.
+ * (C6.T4.1, C6.T4.2, ST.C6.08)
+ */
+export const renderManifestsToMd = (manifests: Omit<CommandManifest, "load">[]): string => {
+  const rows = manifests.map(
+    (m) =>
+      `### \`${m.name}\`\n\n${m.synopsis}${m.examples.length > 0 ? `\n\n**Examples:** ${m.examples.map((e) => `\`${e}\``).join(", ")}` : ""}${m.tags && m.tags.length > 0 ? `\n\n**Tags:** ${m.tags.join(", ")}` : ""}`,
+  );
+  return [
+    "# Commands",
+    "",
+    "_Auto-generated from command manifests via `mise run docgen`. Do not edit manually._",
+    "",
+    ...rows.flatMap((r) => [r, ""]),
+  ].join("\n");
+};
+
+/**
  * Create the built-in `help` command closed over the given packs.
  * `help --json` → JSON manifest array (no load fns).
  * `help` → name\tsynopsis per line.

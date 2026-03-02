@@ -27,3 +27,9 @@ paths: ["tsconfig*.json", "packages/**/*.ts", "packages/**/*.tsx"]
     - `c5-vite-preview-only` → all smoke.spec.ts tests use Playwright webServer=`pnpm run preview`; no Node HTTP server path exists.
     - `c5-editor-lazy` → `smoke.spec.ts C5.V2` (EditorPane loads lazily; editor chunk ≥3MB confirmed separate from 196KB main); Vite build would fail if imported statically.
     - `c5-monaco-local-assets` → `smoke.spec.ts C5.V2` no-404 test; confirms zero CDN requests; `vite.config.ts monaco({local:true})` is sole enforcement point.
+  - **C6 Invariant↔Test Map (compounding rule, c6-policy-api-semver):**
+    - `c6-defaults-off-wasm` → `bash.test.ts packs API snapshot` (DEFAULT_PACKS/OPTIONAL_PACKS locked); `policy:core-only` gate (pre-wasm-assets clean env).
+    - `c6-api-surface-lock` → `core/src/index.test.ts`; `commands-core/src/bash.test.ts` (main+packs entries); `commands-wasm/src/api.test.ts`; all use `toMatchInlineSnapshot`. `policy:api-semver` (scripts/check-api-semver.mjs) in `verify:fast`.
+    - `c6-docs-from-manifests` → `scripts/gen-docs.mjs` uses `renderManifestsToMd(listCommandManifests(allPacks))`; `docgen` mise task; `docs/commands.md` output. `studio/src/index.ts` uses same `listCommandManifests` source.
+    - `c6-heavy-pack-seam` → `PackKind="core"|"heavy"` in `types.ts`; exported from `index.ts`; `OPTIONAL_PACKS` constant docs contract. No heavy pack in `allPacks`.
+    - `c6-core-only-artifact-free` → `scripts/assert-core-only.mjs` (ST.C6.09); `policy:core-only` mise task. Run BEFORE `wasm-assets` in clean CI to prove zero artifact default.

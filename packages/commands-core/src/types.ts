@@ -32,6 +32,13 @@ export interface CommandPack {
   cmds: CommandManifest[];
 }
 
+/**
+ * Pack kind discriminator. (C6.T0.3)
+ * "core" = always loaded; "heavy" = explicit opt-in only (wasm, native, etc.).
+ * Heavy packs attach via attachPack(); never in DEFAULT_PACKS.
+ */
+export type PackKind = "core" | "heavy";
+
 // ── FS / command context ──────────────────────────────────────────────────────
 
 /** File stat metadata for ls/classify. */
